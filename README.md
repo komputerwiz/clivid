@@ -254,7 +254,7 @@ The sample animation in `examples/assets/egg.cvid` is a generated test pattern; 
 Differences from `braille-art`:
 
 - Braille lights bright pixels by default, because terminals are usually light text on a dark background. `braille-art` lights dark pixels. `--invert` gives the old behavior.
-- The Jarvis-Judice-Ninke kernel uses the standard last row `1 3 5 3 1`. The original has `1 3 4 3 1`, so its weights sum to 47/48 and lose a little error.
+- The Jarvis-Judice-Ninke kernel uses the standard last row `1 3 5 3 1`. The original had `1 3 4 3 1` (since corrected), so its weights summed to 47/48 and lost a little error.
 - Error is not carried across a row edge. The original wraps it onto the next row.
 
 ## License

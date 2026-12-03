@@ -1,10 +1,10 @@
-//! Error-diffusion dithering, ported from `braille-art/src/lib/dither.ts`.
+//! Error-diffusion dithering, ported from the `braille-art` project's `src/lib/dither.ts`.
 //!
 //! Differences from the TypeScript original:
 //! - Error is never carried across a row edge (the original wraps onto the next row
 //!   when a kernel runs off the right side).
-//! - Jarvis-Judice-Ninke uses the standard last row `1 3 5 3 1`; the original has
-//!   `1 3 4 3 1`, so its weights sum to 47/48 and a little error is lost.
+//! - Jarvis-Judice-Ninke uses the standard last row `1 3 5 3 1`; the original had
+//!   `1 3 4 3 1` (since corrected), so its weights summed to 47/48 and a little error was lost.
 
 use std::str::FromStr;
 
