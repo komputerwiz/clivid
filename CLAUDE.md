@@ -61,6 +61,7 @@ tools/              gen_octants.py
 
 ## Conventions
 
+- The project is dual licensed MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`; `license` in both `Cargo.toml` files). Source files carry no license headers. Only add dependencies whose licenses are compatible with that (MIT, Apache-2.0, BSD, ISC, Unicode; not GPL or LGPL).
 - Tabs for indentation in every file, including Markdown code blocks. No emojis.
 - Commit at the end of each milestone, with a message explaining what changed and why. Do not leave finished work uncommitted.
 - Report test failures and skipped steps plainly. When a test fails, check whether the test or the code is wrong before changing either.

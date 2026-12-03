@@ -18,6 +18,7 @@ It grew out of `braille-art`, a separate Svelte tool that turns an image into di
 - [The `.cvid` format](#the-cvid-format)
 - [Limitations](#limitations)
 - [Development](#development)
+- [License](#license)
 
 ## Quick start
 
@@ -255,3 +256,14 @@ Differences from `braille-art`:
 - Braille lights bright pixels by default, because terminals are usually light text on a dark background. `braille-art` lights dark pixels. `--invert` gives the old behavior.
 - The Jarvis-Judice-Ninke kernel uses the standard last row `1 3 5 3 1`. The original has `1 3 4 3 1`, so its weights sum to 47/48 and lose a little error.
 - Error is not carried across a row edge. The original wraps it onto the next row.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this work, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
