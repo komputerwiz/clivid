@@ -4,15 +4,19 @@ pub mod cell;
 pub mod color;
 pub mod format;
 mod octants;
+pub mod playback;
 
 #[cfg(feature = "encode")]
 pub mod encode;
 #[cfg(feature = "term")]
 pub mod player;
+#[cfg(feature = "ratatui")]
+pub mod ratatui;
 
 pub use cell::{Cell, Mode, Rgb};
 pub use color::{ColorDepth, Paint, Painter, Styled};
-pub use format::{Decoder, Frame, FrameKind, Header, Video, Writer};
+pub use format::{Decoder, Frame, FrameCursor, FrameKind, Header, Video, Writer};
+pub use playback::Playback;
 
 use std::fmt;
 

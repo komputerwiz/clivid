@@ -152,6 +152,7 @@ pub struct Styled {
 /// Mono has no colour to show shapes with, so each sub-pixel is thresholded on
 /// brightness and drawn lit or unlit. Braille and Ascii cells already encode
 /// their shape in the glyph and are left alone.
+#[derive(Clone, Debug)]
 pub struct Painter {
 	mode: Mode,
 	depth: ColorDepth,

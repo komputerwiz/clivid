@@ -16,7 +16,7 @@ mod reader;
 mod writer;
 
 pub use header::Header;
-pub use reader::{Decoder, Frame, FrameKind, Frames, Video};
+pub use reader::{Decoder, Frame, FrameCursor, FrameKind, Frames, Video};
 pub use writer::Writer;
 
 pub(crate) const CELL_BYTES: usize = 3;

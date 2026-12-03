@@ -22,6 +22,8 @@ pub struct EncodeOptions {
 	pub keyframe_interval: u32,
 	/// Delay for frames that don't carry their own.
 	pub default_delay_ms: u16,
+	/// Times the video should play (0 = forever); stored in the file as a default.
+	pub loops: u16,
 	/// Braille only: error diffusion used to choose which dots are lit.
 	pub dither: Dither,
 	/// Braille only: luma (0..=255) above which a dot is lit.
@@ -39,6 +41,7 @@ impl Default for EncodeOptions {
 			colors: 256,
 			keyframe_interval: 60,
 			default_delay_ms: 100,
+			loops: 0,
 			dither: Dither::FloydSteinberg,
 			threshold: 127,
 			invert: false,
@@ -83,7 +86,8 @@ pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Resul
 	}
 
 	let mut writer = Writer::new(mode, cols as u16, rows as u16, palette.clone(), opts.default_delay_ms)?
-		.keyframe_interval(opts.keyframe_interval);
+		.keyframe_interval(opts.keyframe_interval)
+		.loop_count(opts.loops);
 	for (cells, (_, delay)) in cells_per_frame.iter().zip(frames) {
 		writer.push_frame(cells, *delay)?;
 	}

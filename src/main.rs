@@ -62,6 +62,9 @@ enum Command {
 		/// Frames between forced key frames
 		#[arg(long, default_value_t = 60)]
 		keyframe_interval: u32,
+		/// Times the video should play by default (0 = forever)
+		#[arg(long, default_value_t = 0)]
+		loops: u16,
 		/// How to draw each cell
 		#[arg(long, value_enum, default_value = "half")]
 		mode: ModeArg,
@@ -110,13 +113,14 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 	match cli.command {
-		Command::Encode { input, output, cols, rows, colors, keyframe_interval, mode, dither, threshold, invert, fps, start, duration } => {
+		Command::Encode { input, output, cols, rows, colors, keyframe_interval, loops, mode, dither, threshold, invert, fps, start, duration } => {
 			let opts = EncodeOptions {
 				mode: mode.into(),
 				max_cols: cols,
 				max_rows: rows,
 				colors,
 				keyframe_interval,
+				loops,
 				dither,
 				threshold,
 				invert,

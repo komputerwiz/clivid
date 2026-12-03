@@ -64,7 +64,18 @@ impl<'a> Video<'a> {
 	pub fn frames(&self) -> Frames<'a> {
 		Frames {
 			rest: self.frames,
+			total: self.frames.len(),
 			remaining: self.header.frame_count,
+			default_delay_ms: self.header.default_delay_ms,
+		}
+	}
+
+	/// Resume iteration at a position saved with [`Frames::cursor`].
+	pub fn frames_from(&self, cursor: FrameCursor) -> Frames<'a> {
+		Frames {
+			rest: &self.frames[cursor.offset.min(self.frames.len())..],
+			total: self.frames.len(),
+			remaining: cursor.remaining,
 			default_delay_ms: self.header.default_delay_ms,
 		}
 	}
@@ -74,10 +85,26 @@ impl<'a> Video<'a> {
 	}
 }
 
+/// A saved position in a video's frame list. It holds no borrow, so it can live in
+/// long-lived state; use it only with the video it came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameCursor {
+	offset: usize,
+	remaining: u32,
+}
+
 pub struct Frames<'a> {
 	rest: &'a [u8],
+	total: usize,
 	remaining: u32,
 	default_delay_ms: u16,
+}
+
+impl Frames<'_> {
+	/// Where this iterator will continue from.
+	pub fn cursor(&self) -> FrameCursor {
+		FrameCursor { offset: self.total - self.rest.len(), remaining: self.remaining }
+	}
 }
 
 impl<'a> Iterator for Frames<'a> {
