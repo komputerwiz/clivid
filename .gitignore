@@ -1,1 +1,3 @@
 /target
+# Separate project (its own git repository), kept alongside as the original reference.
+/braille-art/
