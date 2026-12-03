@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use clivid::{
-	FrameKind, Mode, Video,
+	ColorDepth, FrameKind, Mode, Video,
 	encode::{Dither, EncodeOptions, source::{self, VideoOptions}},
 	player::term::PlayOptions,
 };
@@ -90,6 +90,9 @@ enum Command {
 		/// Number of times to play (0 = forever); defaults to the file's setting
 		#[arg(long)]
 		loops: Option<u16>,
+		/// Colour depth: truecolor, 256, 16 or mono (default: detect from the environment)
+		#[arg(long)]
+		colors: Option<ColorDepth>,
 	},
 	/// Print information about a .cvid file
 	Info { input: PathBuf },
@@ -125,10 +128,10 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			std::fs::write(&output, &bytes)?;
 			eprintln!("wrote {} ({} bytes)", output.display(), bytes.len());
 		}
-		Command::Play { input, loops } => {
+		Command::Play { input, loops, colors } => {
 			let bytes = std::fs::read(&input)?;
 			let video = Video::parse(&bytes)?;
-			clivid::player::term::play(&video, &PlayOptions { loops })?;
+			clivid::player::term::play(&video, &PlayOptions { loops, depth: colors })?;
 		}
 		Command::Info { input } => {
 			let bytes = std::fs::read(&input)?;
@@ -150,6 +153,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			println!("duration:  {:.2}s", duration_ms as f64 / 1000.0);
 			println!("loops:     {}", if h.loop_count == 0 { "forever".to_string() } else { h.loop_count.to_string() });
 			println!("file size: {} bytes", bytes.len());
+			println!("terminal:  {} colour detected", ColorDepth::detect().name());
 		}
 	}
 	Ok(())

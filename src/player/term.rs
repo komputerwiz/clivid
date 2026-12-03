@@ -1,7 +1,7 @@
 //! Full-screen terminal playback using crossterm for setup and input,
 //! and raw escape sequences (truecolor) for drawing.
 
-use crate::{Video, format::Decoder};
+use crate::{ColorDepth, Paint, Painter, Video, format::Decoder};
 use crossterm::{
 	event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
 	terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 pub struct PlayOptions {
 	/// Override the loop count from the file (0 = forever).
 	pub loops: Option<u16>,
+	/// Colour depth to draw with; detected from the environment when `None`.
+	pub depth: Option<ColorDepth>,
 }
 
 /// Play a video full-screen until it ends or the user presses q, Esc or Ctrl-C.
@@ -87,6 +89,7 @@ fn run(video: &Video<'_>, opts: &PlayOptions) -> io::Result<()> {
 		small_shown: false,
 		out: Vec::new(),
 	};
+	let painter = Painter::new(video, opts.depth.unwrap_or_else(ColorDepth::detect));
 	let mut decoder = video.decoder();
 	let mut dirty = vec![true; cols * rows];
 	let loops = opts.loops.unwrap_or(header.loop_count);
@@ -106,7 +109,7 @@ fn run(video: &Video<'_>, opts: &PlayOptions) -> io::Result<()> {
 			}
 			// When behind schedule, skip drawing. Dirty cells accumulate for the next frame.
 			if now <= deadline {
-				render(&mut screen, video, &decoder, &mut dirty)?;
+				render(&mut screen, &painter, &decoder, &mut dirty)?;
 			}
 
 			loop {
@@ -134,7 +137,7 @@ fn run(video: &Video<'_>, opts: &PlayOptions) -> io::Result<()> {
 	}
 }
 
-fn render(screen: &mut Screen, video: &Video<'_>, decoder: &Decoder, dirty: &mut [bool]) -> io::Result<()> {
+fn render(screen: &mut Screen, painter: &Painter, decoder: &Decoder, dirty: &mut [bool]) -> io::Result<()> {
 	let (cols, rows) = (decoder.cols(), decoder.rows());
 	let out = &mut screen.out;
 	out.clear();
@@ -163,7 +166,6 @@ fn render(screen: &mut Screen, video: &Video<'_>, decoder: &Decoder, dirty: &mut
 
 	let x0 = (screen.width - cols) / 2;
 	let y0 = (screen.height - rows) / 2;
-	let mode = video.header().mode;
 
 	out.extend_from_slice(b"\x1b[?2026h"); // begin synchronized update
 	let mut next_pos: Option<usize> = None;
@@ -180,19 +182,17 @@ fn render(screen: &mut Screen, video: &Video<'_>, decoder: &Decoder, dirty: &mut
 		if next_pos != Some(i) || i % cols == 0 {
 			write!(out, "\x1b[{};{}H", y0 + i / cols + 1, x0 + i % cols + 1)?;
 		}
-		let cell = decoder.cells()[i];
-		if cur_fg != Some(cell.fg) {
-			let c = video.color(cell.fg);
-			write!(out, "\x1b[38;2;{};{};{}m", c.r, c.g, c.b)?;
-			cur_fg = Some(cell.fg);
+		let styled = painter.style(decoder.cells()[i]);
+		if cur_fg != Some(styled.fg) {
+			write_sgr(out, styled.fg, false)?;
+			cur_fg = Some(styled.fg);
 		}
-		if cur_bg != Some(cell.bg) {
-			let c = video.color(cell.bg);
-			write!(out, "\x1b[48;2;{};{};{}m", c.r, c.g, c.b)?;
-			cur_bg = Some(cell.bg);
+		if cur_bg != Some(styled.bg) {
+			write_sgr(out, styled.bg, true)?;
+			cur_bg = Some(styled.bg);
 		}
 		let mut buf = [0u8; 4];
-		out.extend_from_slice(mode.glyph_char(cell.glyph).encode_utf8(&mut buf).as_bytes());
+		out.extend_from_slice(styled.ch.encode_utf8(&mut buf).as_bytes());
 		next_pos = Some(i + 1);
 	}
 
@@ -203,8 +203,49 @@ fn render(screen: &mut Screen, video: &Video<'_>, decoder: &Decoder, dirty: &mut
 	flush(out)
 }
 
+/// Append the escape sequence that selects `paint` as the foreground or background.
+fn write_sgr(out: &mut Vec<u8>, paint: Paint, background: bool) -> io::Result<()> {
+	let (extended, default) = if background { (48, 49) } else { (38, 39) };
+	match paint {
+		Paint::Default => write!(out, "\x1b[{default}m"),
+		Paint::Ansi16(i) => {
+			// 30-37 / 90-97 for the foreground; backgrounds are 10 higher.
+			let base = if i < 8 { 30 + i as u32 } else { 90 + i as u32 - 8 };
+			write!(out, "\x1b[{}m", base + if background { 10 } else { 0 })
+		}
+		Paint::Ansi256(i) => write!(out, "\x1b[{extended};5;{i}m"),
+		Paint::Rgb(c) => write!(out, "\x1b[{extended};2;{};{};{}m", c.r, c.g, c.b),
+	}
+}
+
 fn flush(out: &[u8]) -> io::Result<()> {
 	let mut stdout = io::stdout().lock();
 	stdout.write_all(out)?;
 	stdout.flush()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::Rgb;
+
+	fn sgr(paint: Paint, background: bool) -> String {
+		let mut out = Vec::new();
+		write_sgr(&mut out, paint, background).unwrap();
+		String::from_utf8(out).unwrap()
+	}
+
+	#[test]
+	fn sgr_sequences() {
+		assert_eq!(sgr(Paint::Rgb(Rgb::new(1, 2, 3)), false), "\x1b[38;2;1;2;3m");
+		assert_eq!(sgr(Paint::Rgb(Rgb::new(1, 2, 3)), true), "\x1b[48;2;1;2;3m");
+		assert_eq!(sgr(Paint::Ansi256(196), false), "\x1b[38;5;196m");
+		assert_eq!(sgr(Paint::Ansi256(21), true), "\x1b[48;5;21m");
+		assert_eq!(sgr(Paint::Ansi16(1), false), "\x1b[31m");
+		assert_eq!(sgr(Paint::Ansi16(9), false), "\x1b[91m");
+		assert_eq!(sgr(Paint::Ansi16(4), true), "\x1b[44m");
+		assert_eq!(sgr(Paint::Ansi16(15), true), "\x1b[107m");
+		assert_eq!(sgr(Paint::Default, false), "\x1b[39m");
+		assert_eq!(sgr(Paint::Default, true), "\x1b[49m");
+	}
 }

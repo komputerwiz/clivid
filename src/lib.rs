@@ -1,6 +1,7 @@
 //! clivid: encode and play back video as terminal cells.
 
 pub mod cell;
+pub mod color;
 pub mod format;
 mod octants;
 
@@ -10,6 +11,7 @@ pub mod encode;
 pub mod player;
 
 pub use cell::{Cell, Mode, Rgb};
+pub use color::{ColorDepth, Paint, Painter, Styled};
 pub use format::{Decoder, Frame, FrameKind, Header, Video, Writer};
 
 use std::fmt;
