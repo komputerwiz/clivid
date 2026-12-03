@@ -1,0 +1,11 @@
+[package]
+name = "clivid-macros"
+version = "0.1.0"
+edition = "2024"
+description = "Compile-time video embedding for clivid"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+clivid = { path = "..", features = ["encode", "lz4"] }

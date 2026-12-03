@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 description = "Encode and play back video in the terminal"
 
+[workspace]
+members = ["clivid-macros"]
+
 [features]
 default = []
 # LZ4-compressed frame data: reading it, and writing it with Writer::lz4.
