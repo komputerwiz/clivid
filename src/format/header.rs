@@ -1,0 +1,61 @@
+use crate::{Error, Mode, Result};
+
+pub(crate) const MAGIC: &[u8; 4] = b"CVID";
+pub(crate) const VERSION: u8 = 1;
+pub(crate) const HEADER_LEN: usize = 21;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Header {
+	pub mode: Mode,
+	pub cols: u16,
+	pub rows: u16,
+	pub frame_count: u32,
+	pub default_delay_ms: u16,
+	/// Number of times to play; 0 means forever.
+	pub loop_count: u16,
+	pub flags: u8,
+}
+
+impl Header {
+	pub fn cell_count(&self) -> usize {
+		self.cols as usize * self.rows as usize
+	}
+
+	pub(crate) fn write(&self, palette_len: u16, out: &mut Vec<u8>) {
+		out.extend_from_slice(MAGIC);
+		out.push(VERSION);
+		out.push(self.mode as u8);
+		out.extend_from_slice(&self.cols.to_le_bytes());
+		out.extend_from_slice(&self.rows.to_le_bytes());
+		out.extend_from_slice(&self.frame_count.to_le_bytes());
+		out.extend_from_slice(&self.default_delay_ms.to_le_bytes());
+		out.extend_from_slice(&self.loop_count.to_le_bytes());
+		out.extend_from_slice(&palette_len.to_le_bytes());
+		out.push(self.flags);
+	}
+
+	/// Returns the header and the palette length.
+	pub(crate) fn read(bytes: &[u8]) -> Result<(Header, u16)> {
+		if bytes.len() < HEADER_LEN {
+			return Err(Error::Truncated);
+		}
+		if &bytes[0..4] != MAGIC {
+			return Err(Error::BadMagic);
+		}
+		if bytes[4] != VERSION {
+			return Err(Error::UnsupportedVersion(bytes[4]));
+		}
+		let mode = Mode::from_u8(bytes[5]).ok_or(Error::UnknownMode(bytes[5]))?;
+		let u16_at = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+		let header = Header {
+			mode,
+			cols: u16_at(6),
+			rows: u16_at(8),
+			frame_count: u32::from_le_bytes([bytes[10], bytes[11], bytes[12], bytes[13]]),
+			default_delay_ms: u16_at(14),
+			loop_count: u16_at(16),
+			flags: bytes[20],
+		};
+		Ok((header, u16_at(18)))
+	}
+}

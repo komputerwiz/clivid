@@ -1,0 +1,45 @@
+//! clivid: encode and play back video as terminal cells.
+
+pub mod cell;
+pub mod format;
+
+#[cfg(feature = "encode")]
+pub mod encode;
+#[cfg(feature = "term")]
+pub mod player;
+
+pub use cell::{Cell, Mode, Rgb};
+pub use format::{Decoder, Frame, FrameKind, Header, Video, Writer};
+
+use std::fmt;
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+	BadMagic,
+	UnsupportedVersion(u8),
+	UnknownMode(u8),
+	Truncated,
+	Corrupt(&'static str),
+	PaletteTooLarge(usize),
+	DimensionMismatch { expected: usize, actual: usize },
+}
+
+impl fmt::Display for Error {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Error::BadMagic => write!(f, "not a cvid file (bad magic)"),
+			Error::UnsupportedVersion(v) => write!(f, "unsupported cvid version {v}"),
+			Error::UnknownMode(m) => write!(f, "unknown render mode {m}"),
+			Error::Truncated => write!(f, "unexpected end of data"),
+			Error::Corrupt(what) => write!(f, "corrupt data: {what}"),
+			Error::PaletteTooLarge(n) => write!(f, "palette has {n} entries (max 256)"),
+			Error::DimensionMismatch { expected, actual } => {
+				write!(f, "expected {expected} cells, got {actual}")
+			}
+		}
+	}
+}
+
+impl std::error::Error for Error {}
