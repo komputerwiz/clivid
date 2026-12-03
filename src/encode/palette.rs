@@ -45,11 +45,7 @@ pub fn median_cut(pixels: &mut [[u8; 3]], n: usize) -> Vec<Rgb> {
 					sum[c] += p[c] as u64;
 				}
 			}
-			Rgb::new(
-				((sum[0] + count / 2) / count) as u8,
-				((sum[1] + count / 2) / count) as u8,
-				((sum[2] + count / 2) / count) as u8,
-			)
+			Rgb::new(((sum[0] + count / 2) / count) as u8, ((sum[1] + count / 2) / count) as u8, ((sum[2] + count / 2) / count) as u8)
 		})
 		.collect()
 }
@@ -63,10 +59,7 @@ fn widest_channel(pixels: &[[u8; 3]]) -> (usize, u8) {
 			max[c] = max[c].max(p[c]);
 		}
 	}
-	(0..3)
-		.map(|c| (c, max[c] - min[c]))
-		.max_by_key(|&(_, range)| range)
-		.unwrap()
+	(0..3).map(|c| (c, max[c] - min[c])).max_by_key(|&(_, range)| range).unwrap()
 }
 
 /// Most colors remembered by a `Quantizer` (about 8 MB); results are the same either way.
@@ -91,13 +84,7 @@ impl<'a> Quantizer<'a> {
 		if self.cache.len() >= MAX_CACHED {
 			self.cache.clear();
 		}
-		let i = self
-			.palette
-			.iter()
-			.enumerate()
-			.min_by_key(|(_, p)| distance(**p, color))
-			.map(|(i, _)| i as u8)
-			.unwrap_or(0);
+		let i = self.palette.iter().enumerate().min_by_key(|(_, p)| distance(**p, color)).map(|(i, _)| i as u8).unwrap_or(0);
 		self.cache.insert(color, i);
 		i
 	}

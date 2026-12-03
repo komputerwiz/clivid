@@ -1,0 +1,7 @@
+# Mirrors .editorconfig (indent_style = tab, end_of_line = lf). The other settings in that
+# file (charset, final newline, trailing whitespace) are always applied by rustfmt.
+hard_tabs = true
+newline_style = "Unix"
+# .editorconfig sets no line length; this is close to what the code already uses.
+max_width = 140
+use_small_heuristics = "Max"

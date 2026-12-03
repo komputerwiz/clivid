@@ -5,7 +5,10 @@
 //! shipped or converted by hand.
 
 use clivid::Mode;
-use clivid::encode::{self, Dither, EncodeOptions, source::{self, VideoOptions}};
+use clivid::encode::{
+	self, Dither, EncodeOptions,
+	source::{self, VideoOptions},
+};
 use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenStream, TokenTree};
 use std::path::{Path, PathBuf};
 
@@ -79,9 +82,8 @@ fn expand(input: TokenStream) -> Result<TokenStream, (Span, String)> {
 
 	// `include_bytes!` makes rustc (and so cargo) track the source file. It is an unused
 	// constant, so the bytes are not linked into the program.
-	let mut body: TokenStream = format!("const _: &[u8] = include_bytes!({:?});", full_path.display().to_string())
-		.parse()
-		.expect("valid tokens");
+	let mut body: TokenStream =
+		format!("const _: &[u8] = include_bytes!({:?});", full_path.display().to_string()).parse().expect("valid tokens");
 	body.extend([TokenTree::Literal(Literal::byte_string(&bytes))]);
 	Ok(TokenStream::from(TokenTree::Group(Group::new(Delimiter::Brace, body))))
 }
@@ -106,10 +108,8 @@ struct BuildError {
 	at_name: bool,
 }
 
-const KEYS: &[&str] = &[
-	"mode", "cols", "rows", "colors", "lz4", "loops", "keyframe_interval", "fps", "start", "duration", "dither",
-	"threshold", "invert",
-];
+const KEYS: &[&str] =
+	&["mode", "cols", "rows", "colors", "lz4", "loops", "keyframe_interval", "fps", "start", "duration", "dither", "threshold", "invert"];
 
 fn build(path: &str, settings: &[(String, Value)], manifest_dir: &Path) -> Result<(Vec<u8>, PathBuf), BuildError> {
 	let (opts, video_opts) = apply_settings(settings)?;

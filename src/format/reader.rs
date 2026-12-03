@@ -41,11 +41,7 @@ impl<'a> Video<'a> {
 			return Err(Error::Corrupt("unknown flags"));
 		}
 		let data = &bytes[palette_end..];
-		let frames = if header.flags & FLAG_LZ4 != 0 {
-			Cow::Owned(decompress(data, &header)?)
-		} else {
-			Cow::Borrowed(data)
-		};
+		let frames = if header.flags & FLAG_LZ4 != 0 { Cow::Owned(decompress(data, &header)?) } else { Cow::Borrowed(data) };
 		Ok(Video { header, palette: &bytes[HEADER_LEN..palette_end], frames })
 	}
 
@@ -178,12 +174,7 @@ impl<'a> Iterator for Frames<'a> {
 				return Err(Error::Truncated);
 			}
 			self.rest = &body[len..];
-			Ok(Frame {
-				delay_ms: if delay == 0 { self.default_delay_ms } else { delay },
-				kind,
-				planar: self.planar,
-				payload: &body[..len],
-			})
+			Ok(Frame { delay_ms: if delay == 0 { self.default_delay_ms } else { delay }, kind, planar: self.planar, payload: &body[..len] })
 		})();
 
 		if item.is_err() {
@@ -204,11 +195,7 @@ pub struct Decoder {
 
 impl Decoder {
 	pub fn new(header: &Header) -> Self {
-		Decoder {
-			cols: header.cols as usize,
-			rows: header.rows as usize,
-			cells: vec![Cell::default(); header.cell_count()],
-		}
+		Decoder { cols: header.cols as usize, rows: header.rows as usize, cells: vec![Cell::default(); header.cell_count()] }
 	}
 
 	pub fn cols(&self) -> usize {
@@ -247,10 +234,7 @@ impl Decoder {
 		match frame.kind {
 			FrameKind::Key => {
 				if frame.payload.len() != total * CELL_BYTES {
-					return Err(Error::DimensionMismatch {
-						expected: total,
-						actual: frame.payload.len() / CELL_BYTES,
-					});
+					return Err(Error::DimensionMismatch { expected: total, actual: frame.payload.len() / CELL_BYTES });
 				}
 				for i in 0..total {
 					let cell = read_cell(frame.payload, total, i);

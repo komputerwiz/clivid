@@ -1,7 +1,10 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use clivid::{
 	ColorDepth, FrameKind, Mode, Video,
-	encode::{Dither, EncodeOptions, source::{self, VideoOptions}},
+	encode::{
+		Dither, EncodeOptions,
+		source::{self, VideoOptions},
+	},
 	player::term::PlayOptions,
 };
 use std::path::PathBuf;
@@ -116,7 +119,23 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 	match cli.command {
-		Command::Encode { input, output, cols, rows, colors, keyframe_interval, loops, lz4, mode, dither, threshold, invert, fps, start, duration } => {
+		Command::Encode {
+			input,
+			output,
+			cols,
+			rows,
+			colors,
+			keyframe_interval,
+			loops,
+			lz4,
+			mode,
+			dither,
+			threshold,
+			invert,
+			fps,
+			start,
+			duration,
+		} => {
 			let opts = EncodeOptions {
 				mode: mode.into(),
 				max_cols: cols,

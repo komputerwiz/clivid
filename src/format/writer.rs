@@ -16,26 +16,12 @@ pub struct Writer {
 }
 
 impl Writer {
-	pub fn new(
-		mode: Mode,
-		cols: u16,
-		rows: u16,
-		palette: Vec<Rgb>,
-		default_delay_ms: u16,
-	) -> Result<Self> {
+	pub fn new(mode: Mode, cols: u16, rows: u16, palette: Vec<Rgb>, default_delay_ms: u16) -> Result<Self> {
 		if palette.len() > 256 {
 			return Err(Error::PaletteTooLarge(palette.len()));
 		}
 		Ok(Writer {
-			header: Header {
-				mode,
-				cols,
-				rows,
-				frame_count: 0,
-				default_delay_ms,
-				loop_count: 0,
-				flags: 0,
-			},
+			header: Header { mode, cols, rows, frame_count: 0, default_delay_ms, loop_count: 0, flags: 0 },
 			palette,
 			keyframe_interval: 60,
 			since_key: 0,

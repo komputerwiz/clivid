@@ -82,13 +82,7 @@ fn run(video: &Video<'_>, opts: &PlayOptions) -> io::Result<()> {
 	let to_io = |e: crate::Error| io::Error::new(io::ErrorKind::InvalidData, e);
 
 	let (tw, th) = terminal::size()?;
-	let mut screen = Screen {
-		width: tw as usize,
-		height: th as usize,
-		full: true,
-		small_shown: false,
-		out: Vec::new(),
-	};
+	let mut screen = Screen { width: tw as usize, height: th as usize, full: true, small_shown: false, out: Vec::new() };
 	let painter = Painter::new(video, opts.depth.unwrap_or_else(ColorDepth::detect));
 	let mut decoder = video.decoder();
 	let mut dirty = vec![true; cols * rows];

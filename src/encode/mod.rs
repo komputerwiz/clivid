@@ -139,12 +139,7 @@ fn build_palette(images: &[RgbImage], colors: usize) -> Vec<Rgb> {
 	const MAX_SAMPLES: usize = 1 << 18;
 	let total: usize = images.iter().map(|i| (i.width() * i.height()) as usize).sum();
 	let stride = total.div_ceil(MAX_SAMPLES).max(1);
-	let mut samples: Vec<[u8; 3]> = images
-		.iter()
-		.flat_map(|i| i.pixels())
-		.step_by(stride)
-		.map(|p| p.0)
-		.collect();
+	let mut samples: Vec<[u8; 3]> = images.iter().flat_map(|i| i.pixels()).step_by(stride).map(|p| p.0).collect();
 	median_cut(&mut samples, colors)
 }
 
@@ -215,11 +210,7 @@ fn fitted_cells(img: &RgbImage, mode: Mode, quant: &mut Quantizer) -> Vec<Cell> 
 				let fg = quant.index(to_u8(sums[mask].map(|v| v / k)));
 				let bg_sum = [total[0] - sums[mask][0], total[1] - sums[mask][1], total[2] - sums[mask][2]];
 				let bg = quant.index(to_u8(bg_sum.map(|v| v / (n_f - k))));
-				if fg == bg {
-					Cell { glyph: 0, fg, bg }
-				} else {
-					Cell { glyph: mask as u8, fg, bg }
-				}
+				if fg == bg { Cell { glyph: 0, fg, bg } } else { Cell { glyph: mask as u8, fg, bg } }
 			};
 			cells.push(cell);
 		}
@@ -299,9 +290,7 @@ mod tests {
 	#[test]
 	fn encodes_two_tone_image() {
 		// Left half red, right half blue, 4x4 pixels -> 4 cols x 2 rows.
-		let img = RgbaImage::from_fn(4, 4, |x, _| {
-			if x < 2 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) }
-		});
+		let img = RgbaImage::from_fn(4, 4, |x, _| if x < 2 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) });
 		let bytes = encode(&[(img, 0)], &opts(Mode::HalfBlock, 4, 2)).unwrap();
 
 		let (video, dec) = decode_first(&bytes);
@@ -317,11 +306,7 @@ mod tests {
 			let pattern = 0b0101u8 & (mode.glyph_count() - 1) as u8;
 			let (ppx, ppy) = mode.pixels_per_cell();
 			let img = RgbaImage::from_fn(ppx, ppy, |x, y| {
-				if pattern >> mode.bit(x, y) & 1 == 1 {
-					image::Rgba([255, 255, 255, 255])
-				} else {
-					image::Rgba([0, 0, 0, 255])
-				}
+				if pattern >> mode.bit(x, y) & 1 == 1 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) }
 			});
 			let bytes = encode(&[(img, 0)], &opts(mode, 1, 1)).unwrap();
 			let (video, dec) = decode_first(&bytes);
@@ -337,9 +322,13 @@ mod tests {
 	fn sub_pixel_fit_picks_better_of_two_splits() {
 		// Three dark pixels and one bright pixel in a quadrant cell: the lone bright pixel
 		// should become the foreground, not be averaged away.
-		let img = RgbaImage::from_fn(2, 2, |x, y| {
-			if (x, y) == (1, 1) { image::Rgba([200, 200, 0, 255]) } else { image::Rgba([10, 10, 10, 255]) }
-		});
+		let img = RgbaImage::from_fn(
+			2,
+			2,
+			|x, y| {
+				if (x, y) == (1, 1) { image::Rgba([200, 200, 0, 255]) } else { image::Rgba([10, 10, 10, 255]) }
+			},
+		);
 		let bytes = encode(&[(img, 0)], &opts(Mode::Quadrant, 1, 1)).unwrap();
 		let (video, dec) = decode_first(&bytes);
 		let cell = dec.cell(0, 0);
@@ -352,9 +341,7 @@ mod tests {
 	#[test]
 	fn braille_lights_bright_pixels() {
 		// 2x4 pixels: left column white, right column black.
-		let img = RgbaImage::from_fn(2, 4, |x, _| {
-			if x == 0 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) }
-		});
+		let img = RgbaImage::from_fn(2, 4, |x, _| if x == 0 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) });
 		let mut o = opts(Mode::Braille, 1, 1);
 		o.dither = Dither::None;
 		let bytes = encode(&[(img.clone(), 0)], &o).unwrap();
@@ -372,9 +359,7 @@ mod tests {
 
 	#[test]
 	fn ascii_maps_brightness_to_ramp() {
-		let img = RgbaImage::from_fn(2, 1, |x, _| {
-			if x == 0 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([255, 255, 255, 255]) }
-		});
+		let img = RgbaImage::from_fn(2, 1, |x, _| if x == 0 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([255, 255, 255, 255]) });
 		let bytes = encode(&[(img, 0)], &opts(Mode::Ascii, 2, 1)).unwrap();
 		let (_, dec) = decode_first(&bytes);
 		assert_eq!(Mode::Ascii.glyph_char(dec.cell(0, 0).glyph), ' ');
@@ -416,8 +401,7 @@ mod tests {
 					let on = (x as usize) >= n * 4 && (x as usize) < n * 4 + 4 && y < 4;
 					if on { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) }
 				});
-				enc.encode_frame(Frame::from_parts(img, 0, 0, Delay::from_saturating_duration(Duration::from_millis(*ms))))
-					.unwrap();
+				enc.encode_frame(Frame::from_parts(img, 0, 0, Delay::from_saturating_duration(Duration::from_millis(*ms)))).unwrap();
 			}
 		}
 

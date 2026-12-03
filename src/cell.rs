@@ -48,9 +48,7 @@ pub enum Mode {
 pub(crate) const ASCII_RAMP: &[u8] = b" .:-=+*#%@";
 
 /// Quadrant glyphs indexed by mask (top-left = 1, top-right = 2, bottom-left = 4, bottom-right = 8).
-const QUADRANTS: [char; 16] = [
-	' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
-];
+const QUADRANTS: [char; 16] = [' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█'];
 
 /// Braille dot bit for each `[x][y]` position in a 2x4 cell (Unicode dot numbering).
 const BRAILLE_BITS: [[u8; 4]; 2] = [[0, 1, 2, 6], [3, 4, 5, 7]];
@@ -68,8 +66,7 @@ fn sextant_char(mask: u8) -> char {
 }
 
 impl Mode {
-	pub const ALL: [Mode; 6] =
-		[Mode::HalfBlock, Mode::Quadrant, Mode::Sextant, Mode::Octant, Mode::Braille, Mode::Ascii];
+	pub const ALL: [Mode; 6] = [Mode::HalfBlock, Mode::Quadrant, Mode::Sextant, Mode::Octant, Mode::Braille, Mode::Ascii];
 
 	/// The name used on the command line and in `include_video!`.
 	pub fn name(self) -> &'static str {

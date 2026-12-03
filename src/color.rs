@@ -132,11 +132,7 @@ pub fn nearest_ansi256(color: Rgb) -> u8 {
 	let gray_level = 8 + 10 * step;
 	let gray = Rgb::new(gray_level, gray_level, gray_level);
 
-	if distance(gray, color) < distance(cube, color) {
-		232 + step
-	} else {
-		(16 + 36 * r + 6 * g + b) as u8
-	}
+	if distance(gray, color) < distance(cube, color) { 232 + step } else { (16 + 36 * r + 6 * g + b) as u8 }
 }
 
 /// A cell ready to draw.
@@ -184,11 +180,7 @@ impl Painter {
 
 	pub fn style(&self, cell: Cell) -> Styled {
 		if self.depth != ColorDepth::Mono {
-			return Styled {
-				ch: self.mode.glyph_char(cell.glyph),
-				fg: self.paints[cell.fg as usize],
-				bg: self.paints[cell.bg as usize],
-			};
+			return Styled { ch: self.mode.glyph_char(cell.glyph), fg: self.paints[cell.fg as usize], bg: self.paints[cell.bg as usize] };
 		}
 
 		let glyph = if self.mode.is_two_color() {
