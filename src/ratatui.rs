@@ -22,9 +22,9 @@ use ratatui_core::{buffer::Buffer, layout::Rect, style::Color, widgets::Stateful
 /// Playback state for [`VideoWidget`]; an alias of [`Playback`].
 pub type VideoState = Playback;
 
-/// Draws the current frame of a [`Playback`], centred in the area it is given.
+/// Draws the current frame of a [`Playback`], centered in the area it is given.
 ///
-/// If the area is smaller than the video, the centre of the picture is shown.
+/// If the area is smaller than the video, the center of the picture is shown.
 /// Cells outside the picture are left untouched, so render a `Clear` or background first
 /// if the area may be reused.
 #[derive(Clone)]
@@ -35,7 +35,7 @@ pub struct VideoWidget {
 }
 
 impl VideoWidget {
-	/// Use the colour depth detected from the environment (`COLORTERM`, `TERM`, `NO_COLOR`).
+	/// Use the color depth detected from the environment (`COLORTERM`, `TERM`, `NO_COLOR`).
 	pub fn new(video: &Video<'_>) -> Self {
 		Self::with_depth(video, ColorDepth::detect())
 	}
@@ -54,7 +54,7 @@ impl VideoWidget {
 fn color(paint: Paint) -> Color {
 	match paint {
 		Paint::Default => Color::Reset,
-		// Named colours become plain 30-37 / 90-97 escapes, which 16-colour terminals understand.
+		// Named colors become plain 30-37 / 90-97 escapes, which 16-color terminals understand.
 		Paint::Ansi16(i) => match i {
 			0 => Color::Black,
 			1 => Color::Red,
@@ -130,7 +130,7 @@ mod tests {
 	}
 
 	#[test]
-	fn draws_centred_with_colours() {
+	fn draws_centered_with_colors() {
 		let bytes = video_bytes();
 		let video = Video::parse(&bytes).unwrap();
 		let widget = VideoWidget::with_depth(&video, ColorDepth::TrueColor);
@@ -173,7 +173,7 @@ mod tests {
 	}
 
 	#[test]
-	fn colour_depth_changes_the_colours_used() {
+	fn color_depth_changes_the_colors_used() {
 		let bytes = video_bytes();
 		let video = Video::parse(&bytes).unwrap();
 		let mut state = Playback::new(&video).unwrap();

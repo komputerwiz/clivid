@@ -66,7 +66,7 @@ pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Resul
 	let scaled: Vec<RgbImage> = frames.iter().map(|(img, _)| scale(img, cols * ppx, rows * ppy)).collect();
 
 	// Braille and Ascii cells need a black background, so make sure black is in the palette.
-	let needs_black = !mode.is_two_colour();
+	let needs_black = !mode.is_two_color();
 	let colors = opts.colors.clamp(2, 256) as usize;
 	let mut palette = build_palette(&scaled, colors - needs_black as usize);
 	let black = match palette.iter().position(|&c| c == Rgb::default()) {
@@ -161,7 +161,7 @@ fn to_u8(c: [f32; 3]) -> [u8; 3] {
 }
 
 /// Sub-pixel modes: for each cell choose the glyph (which sub-pixels use the foreground)
-/// and the two colours that minimise squared colour error.
+/// and the two colors that minimize squared color error.
 ///
 /// The highest sub-pixel is never in the foreground set: swapping foreground and
 /// background gives the same picture, so this halves the search.
@@ -173,7 +173,7 @@ fn fitted_cells(img: &RgbImage, mode: Mode, quant: &mut Quantizer) -> Vec<Cell> 
 
 	let mut cells = Vec::with_capacity((cols * rows) as usize);
 	let mut px = [[0f32; 3]; 8];
-	let mut sums = [[0f32; 3]; 128]; // sums[m] = total colour of the sub-pixels in mask m
+	let mut sums = [[0f32; 3]; 128]; // sums[m] = total color of the sub-pixels in mask m
 
 	for row in 0..rows {
 		for col in 0..cols {
@@ -189,7 +189,7 @@ fn fitted_cells(img: &RgbImage, mode: Mode, quant: &mut Quantizer) -> Vec<Cell> 
 			}
 
 			let n_f = n as f32;
-			let mut best = (dot(total, total) / n_f, 0usize); // (score, mask); mask 0 = one colour
+			let mut best = (dot(total, total) / n_f, 0usize); // (score, mask); mask 0 = one color
 			for m in 1..candidates {
 				let low = m.trailing_zeros() as usize;
 				let prev = sums[m & (m - 1)];
@@ -199,7 +199,7 @@ fn fitted_cells(img: &RgbImage, mode: Mode, quant: &mut Quantizer) -> Vec<Cell> 
 				let fg = sums[m];
 				let bg = [total[0] - fg[0], total[1] - fg[1], total[2] - fg[2]];
 				// Squared error = sum|c|^2 - sum over groups of |group sum|^2 / group size,
-				// so maximising this score minimises the error.
+				// so maximizing this score minimizes the error.
 				let score = dot(fg, fg) / k + dot(bg, bg) / (n_f - k);
 				if score > best.0 + 1e-3 {
 					best = (score, m);
@@ -227,7 +227,7 @@ fn fitted_cells(img: &RgbImage, mode: Mode, quant: &mut Quantizer) -> Vec<Cell> 
 	cells
 }
 
-/// Braille: dither the luma plane to dots, colour each cell by the mean of its lit pixels.
+/// Braille: dither the luma plane to dots, color each cell by the mean of its lit pixels.
 fn braille_cells(img: &RgbImage, opts: &EncodeOptions, quant: &mut Quantizer, black: u8) -> Vec<Cell> {
 	let mode = Mode::Braille;
 	let (w, h) = (img.width() as usize, img.height() as usize);
@@ -265,7 +265,7 @@ fn braille_cells(img: &RgbImage, opts: &EncodeOptions, quant: &mut Quantizer, bl
 	cells
 }
 
-/// Ascii: one character per pixel, chosen by brightness and drawn in the pixel's colour.
+/// Ascii: one character per pixel, chosen by brightness and drawn in the pixel's color.
 fn ascii_cells(img: &RgbImage, opts: &EncodeOptions, quant: &mut Quantizer, black: u8) -> Vec<Cell> {
 	let top = (ASCII_RAMP.len() - 1) as f32;
 	img.pixels()

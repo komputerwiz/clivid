@@ -67,7 +67,7 @@ impl<'a> Video<'a> {
 		self.palette.len() / 3
 	}
 
-	/// Palette colour for an index. Out-of-range indices yield black.
+	/// Palette color for an index. Out-of-range indices yield black.
 	pub fn color(&self, index: u8) -> Rgb {
 		match self.palette.get(index as usize * 3..index as usize * 3 + 3) {
 			Some(c) => Rgb::new(c[0], c[1], c[2]),

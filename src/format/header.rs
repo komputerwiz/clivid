@@ -6,7 +6,7 @@ pub(crate) const HEADER_LEN: usize = 21;
 
 /// The frame data is `u32` uncompressed length (little endian) followed by one LZ4 block.
 pub(crate) const FLAG_LZ4: u8 = 1;
-/// Cells are stored as a plane of glyphs, then of foreground colours, then of backgrounds
+/// Cells are stored as a plane of glyphs, then of foreground colors, then of backgrounds
 /// (per frame, or per run in a delta frame) instead of as interleaved triples. Writers set
 /// this with LZ4 because the long runs of identical glyph bytes compress well.
 pub(crate) const FLAG_PLANAR: u8 = 2;

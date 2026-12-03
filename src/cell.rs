@@ -30,17 +30,17 @@ pub struct Cell {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Mode {
-	/// 1x2 sub-pixels using U+2580 and U+2584. Two colours per cell.
+	/// 1x2 sub-pixels using U+2580 and U+2584. Two colors per cell.
 	HalfBlock = 0,
-	/// 2x2 sub-pixels using U+2596..U+259F. Two colours per cell.
+	/// 2x2 sub-pixels using U+2596..U+259F. Two colors per cell.
 	Quadrant = 1,
-	/// 2x4 dots using U+2800..U+28FF. Foreground colour only.
+	/// 2x4 dots using U+2800..U+28FF. Foreground color only.
 	Braille = 2,
-	/// 1x1, brightness ramp. Foreground colour only.
+	/// 1x1, brightness ramp. Foreground color only.
 	Ascii = 3,
-	/// 2x3 sub-pixels using U+1FB00..U+1FB3B. Two colours per cell.
+	/// 2x3 sub-pixels using U+1FB00..U+1FB3B. Two colors per cell.
 	Sextant = 4,
-	/// 2x4 sub-pixels using U+1CD00..U+1CDE5 (Unicode 16). Two colours per cell.
+	/// 2x4 sub-pixels using U+1CD00..U+1CDE5 (Unicode 16). Two colors per cell.
 	Octant = 5,
 }
 
@@ -94,9 +94,9 @@ impl Mode {
 		}
 	}
 
-	/// Whether a cell can show a foreground and a background colour (the sub-pixel
-	/// modes). Braille and Ascii draw in the foreground colour over black.
-	pub fn is_two_colour(self) -> bool {
+	/// Whether a cell can show a foreground and a background color (the sub-pixel
+	/// modes). Braille and Ascii draw in the foreground color over black.
+	pub fn is_two_color(self) -> bool {
 		!matches!(self, Mode::Braille | Mode::Ascii)
 	}
 

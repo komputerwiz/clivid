@@ -1,9 +1,9 @@
-//! Median-cut palette generation and nearest-colour lookup.
+//! Median-cut palette generation and nearest-color lookup.
 
 use crate::Rgb;
 use std::collections::HashMap;
 
-/// Build a palette of at most `n` colours from `pixels` (which is reordered).
+/// Build a palette of at most `n` colors from `pixels` (which is reordered).
 pub fn median_cut(pixels: &mut [[u8; 3]], n: usize) -> Vec<Rgb> {
 	if pixels.is_empty() {
 		return vec![Rgb::default()];
@@ -69,7 +69,7 @@ fn widest_channel(pixels: &[[u8; 3]]) -> (usize, u8) {
 		.unwrap()
 }
 
-/// Maps colours to their nearest palette entry, caching results.
+/// Maps colors to their nearest palette entry, caching results.
 pub struct Quantizer<'a> {
 	palette: &'a [Rgb],
 	cache: HashMap<[u8; 3], u8>,
@@ -106,7 +106,7 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn few_colours_are_preserved() {
+	fn few_colors_are_preserved() {
 		let mut px = vec![[255, 0, 0]; 10];
 		px.extend(vec![[0, 0, 255]; 10]);
 		let pal = median_cut(&mut px, 16);

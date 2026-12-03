@@ -1,17 +1,17 @@
-//! Colour depth detection and downgrading for terminals without truecolor.
+//! Color depth detection and downgrading for terminals without truecolor.
 
 use crate::{Cell, Mode, Rgb, Video};
 use std::str::FromStr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ColorDepth {
-	/// No colour: default foreground and background only.
+	/// No color: default foreground and background only.
 	Mono,
-	/// The 16 standard ANSI colours.
+	/// The 16 standard ANSI colors.
 	Ansi16,
-	/// The xterm 256-colour palette.
+	/// The xterm 256-color palette.
 	Ansi256,
-	/// 24-bit colour.
+	/// 24-bit color.
 	TrueColor,
 }
 
@@ -27,14 +27,14 @@ impl ColorDepth {
 		let var = |key: &str| get(key).filter(|v| !v.is_empty());
 		let term = var("TERM").unwrap_or_default();
 
-		// https://no-color.org: any non-empty value disables colour.
+		// https://no-color.org: any non-empty value disables color.
 		if var("NO_COLOR").is_some() || term == "dumb" {
 			return ColorDepth::Mono;
 		}
 		if matches!(var("COLORTERM").as_deref(), Some("truecolor" | "24bit")) || term.contains("direct") {
 			return ColorDepth::TrueColor;
 		}
-		// Terminal.app only does 256 colours even though it sets TERM=xterm-256color.
+		// Terminal.app only does 256 colors even though it sets TERM=xterm-256color.
 		if var("TERM_PROGRAM").as_deref() == Some("Apple_Terminal") || term.contains("256color") {
 			return ColorDepth::Ansi256;
 		}
@@ -60,17 +60,17 @@ impl FromStr for ColorDepth {
 			"256" => Ok(ColorDepth::Ansi256),
 			"16" => Ok(ColorDepth::Ansi16),
 			"mono" | "none" => Ok(ColorDepth::Mono),
-			_ => Err(format!("unknown colour depth '{s}' (expected truecolor, 256, 16 or mono)")),
+			_ => Err(format!("unknown color depth '{s}' (expected truecolor, 256, 16 or mono)")),
 		}
 	}
 }
 
-/// A colour as a terminal will be asked to show it.
+/// A color as a terminal will be asked to show it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paint {
 	/// The terminal's own default foreground or background.
 	Default,
-	/// Standard colour 0..=15.
+	/// Standard color 0..=15.
 	Ansi16(u8),
 	/// xterm palette index 16..=255.
 	Ansi256(u8),
@@ -95,7 +95,7 @@ fn distance(a: Rgb, b: Rgb) -> i64 {
 	(512 + rmean) * dr * dr + 1024 * dg * dg + (767 - rmean) * db * db
 }
 
-/// xterm's default values for colours 0..=15.
+/// xterm's default values for colors 0..=15.
 const ANSI16: [Rgb; 16] = [
 	Rgb::new(0, 0, 0),
 	Rgb::new(205, 0, 0),
@@ -119,8 +119,8 @@ pub fn nearest_ansi16(color: Rgb) -> u8 {
 	(0..16u8).min_by_key(|&i| distance(ANSI16[i as usize], color)).unwrap()
 }
 
-/// Nearest of the 6x6x6 colour cube (16..=231) and the grey ramp (232..=255).
-/// Colours 0..=15 are skipped because terminal themes redefine them.
+/// Nearest of the 6x6x6 color cube (16..=231) and the gray ramp (232..=255).
+/// Colors 0..=15 are skipped because terminal themes redefine them.
 pub fn nearest_ansi256(color: Rgb) -> u8 {
 	const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
 	let level = |v: u8| (0..6).min_by_key(|&i| (LEVELS[i] as i32 - v as i32).abs()).unwrap();
@@ -128,11 +128,11 @@ pub fn nearest_ansi256(color: Rgb) -> u8 {
 	let cube = Rgb::new(LEVELS[r], LEVELS[g], LEVELS[b]);
 
 	let mean = (color.r as u32 + color.g as u32 + color.b as u32) / 3;
-	let step = ((mean.saturating_sub(8) + 5) / 10).min(23) as u8; // grey i is 8 + 10 * i
-	let grey_level = 8 + 10 * step;
-	let grey = Rgb::new(grey_level, grey_level, grey_level);
+	let step = ((mean.saturating_sub(8) + 5) / 10).min(23) as u8; // gray i is 8 + 10 * i
+	let gray_level = 8 + 10 * step;
+	let gray = Rgb::new(gray_level, gray_level, gray_level);
 
-	if distance(grey, color) < distance(cube, color) {
+	if distance(gray, color) < distance(cube, color) {
 		232 + step
 	} else {
 		(16 + 36 * r + 6 * g + b) as u8
@@ -147,9 +147,9 @@ pub struct Styled {
 	pub bg: Paint,
 }
 
-/// Converts a video's cells to drawable characters and colours at a given colour depth.
+/// Converts a video's cells to drawable characters and colors at a given color depth.
 ///
-/// Mono has no colour to show shapes with, so each sub-pixel is thresholded on
+/// Mono has no color to show shapes with, so each sub-pixel is thresholded on
 /// brightness and drawn lit or unlit. Braille and Ascii cells already encode
 /// their shape in the glyph and are left alone.
 #[derive(Clone, Debug)]
@@ -191,7 +191,7 @@ impl Painter {
 			};
 		}
 
-		let glyph = if self.mode.is_two_colour() {
+		let glyph = if self.mode.is_two_color() {
 			let shape = cell.glyph & self.full_mask;
 			match (self.lit[cell.fg as usize], self.lit[cell.bg as usize]) {
 				(true, true) => self.full_mask,
@@ -245,7 +245,7 @@ mod tests {
 		assert_eq!(nearest_ansi256(Rgb::new(255, 255, 255)), 231);
 		assert_eq!(nearest_ansi256(Rgb::new(255, 0, 0)), 196);
 		assert_eq!(nearest_ansi256(Rgb::new(0, 0, 255)), 21);
-		// Mid greys use the grey ramp rather than the sparse cube.
+		// Mid grays use the gray ramp rather than the sparse cube.
 		assert_eq!(nearest_ansi256(Rgb::new(128, 128, 128)), 244);
 		assert_eq!(nearest_ansi256(Rgb::new(95, 135, 175)), 16 + 36 + 6 * 2 + 3);
 	}
@@ -259,7 +259,7 @@ mod tests {
 		assert_eq!(nearest_ansi16(Rgb::new(120, 120, 120)), 8);
 	}
 
-	fn two_colour_video(mode: Mode) -> Vec<u8> {
+	fn two_color_video(mode: Mode) -> Vec<u8> {
 		let palette = vec![Rgb::new(0, 0, 0), Rgb::new(255, 255, 255), Rgb::new(255, 0, 0)];
 		let mut w = Writer::new(mode, 1, 1, palette, 100).unwrap();
 		w.push_frame(&[Cell::default()], 0).unwrap();
@@ -268,7 +268,7 @@ mod tests {
 
 	#[test]
 	fn mono_keeps_the_bright_side_of_a_split_cell() {
-		let bytes = two_colour_video(Mode::HalfBlock);
+		let bytes = two_color_video(Mode::HalfBlock);
 		let video = Video::parse(&bytes).unwrap();
 		let p = Painter::new(&video, ColorDepth::Mono);
 		let style = |glyph, fg, bg| p.style(Cell { glyph, fg, bg }).ch;
@@ -288,8 +288,8 @@ mod tests {
 	}
 
 	#[test]
-	fn colour_depths_map_palette_entries() {
-		let bytes = two_colour_video(Mode::Quadrant);
+	fn color_depths_map_palette_entries() {
+		let bytes = two_color_video(Mode::Quadrant);
 		let video = Video::parse(&bytes).unwrap();
 		let cell = Cell { glyph: 5, fg: 2, bg: 0 };
 
@@ -304,7 +304,7 @@ mod tests {
 	#[test]
 	fn mono_leaves_braille_and_ascii_glyphs_alone() {
 		for mode in [Mode::Braille, Mode::Ascii] {
-			let bytes = two_colour_video(mode);
+			let bytes = two_color_video(mode);
 			let video = Video::parse(&bytes).unwrap();
 			let cell = Cell { glyph: 3, fg: 2, bg: 0 };
 			assert_eq!(Painter::new(&video, ColorDepth::Mono).style(cell).ch, mode.glyph_char(3));

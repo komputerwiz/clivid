@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 pub struct PlayOptions {
 	/// Override the loop count from the file (0 = forever).
 	pub loops: Option<u16>,
-	/// Colour depth to draw with; detected from the environment when `None`.
+	/// Color depth to draw with; detected from the environment when `None`.
 	pub depth: Option<ColorDepth>,
 }
 

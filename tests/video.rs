@@ -10,7 +10,7 @@ fn have_ffmpeg() -> bool {
 	Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
-/// A 1-second, 10 fps, 160x90 colour test pattern.
+/// A 1-second, 10 fps, 160x90 color test pattern.
 fn make_video(name: &str) -> Option<PathBuf> {
 	if !have_ffmpeg() {
 		eprintln!("skipping: ffmpeg not found");

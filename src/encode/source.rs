@@ -105,7 +105,7 @@ fn peek(reader: &mut (impl BufRead + Seek)) -> io::Result<Vec<u8>> {
 fn load_gif(reader: impl BufRead + Seek) -> image::ImageResult<Vec<TimedFrame>> {
 	let decoder = GifDecoder::new(reader)?;
 	let mut frames = Vec::new();
-	// The decoder composites each frame onto the full canvas, honouring disposal methods.
+	// The decoder composites each frame onto the full canvas, honoring disposal methods.
 	for frame in decoder.into_frames() {
 		let frame = frame?;
 		let (numer, denom) = frame.delay().numer_denom_ms();

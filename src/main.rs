@@ -18,13 +18,13 @@ struct Cli {
 enum ModeArg {
 	/// 1x2 per cell, every pixel exact; works everywhere (default)
 	Half,
-	/// 2x2 per cell, two colours
+	/// 2x2 per cell, two colors
 	Quadrant,
-	/// 2x3 per cell, two colours; needs a font with Unicode 13 sextants
+	/// 2x3 per cell, two colors; needs a font with Unicode 13 sextants
 	Sextant,
-	/// 2x4 per cell, two colours; needs a font with Unicode 16 octants
+	/// 2x4 per cell, two colors; needs a font with Unicode 16 octants
 	Octant,
-	/// 2x4 dots per cell, one colour, dithered
+	/// 2x4 dots per cell, one color, dithered
 	Braille,
 	/// One character per pixel, chosen by brightness
 	Ascii,
@@ -96,7 +96,7 @@ enum Command {
 		/// Number of times to play (0 = forever); defaults to the file's setting
 		#[arg(long)]
 		loops: Option<u16>,
-		/// Colour depth: truecolor, 256, 16 or mono (default: detect from the environment)
+		/// Color depth: truecolor, 256, 16 or mono (default: detect from the environment)
 		#[arg(long)]
 		colors: Option<ColorDepth>,
 	},
@@ -156,7 +156,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			}
 			println!("mode:      {:?}", h.mode);
 			println!("size:      {}x{} cells", h.cols, h.rows);
-			println!("palette:   {} colours", video.palette_len());
+			println!("palette:   {} colors", video.palette_len());
 			println!("frames:    {} ({keys} key, {deltas} delta)", h.frame_count);
 			println!("duration:  {:.2}s", duration_ms as f64 / 1000.0);
 			println!("loops:     {}", if h.loop_count == 0 { "forever".to_string() } else { h.loop_count.to_string() });
@@ -164,7 +164,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 				println!("lz4:       {} -> {} bytes of frame data", video.frame_data_len(), bytes.len());
 			}
 			println!("file size: {} bytes", bytes.len());
-			println!("terminal:  {} colour detected", ColorDepth::detect().name());
+			println!("terminal:  {} color detected", ColorDepth::detect().name());
 		}
 	}
 	Ok(())

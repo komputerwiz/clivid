@@ -45,7 +45,7 @@ use std::path::{Path, PathBuf};
 /// | `dither`, `threshold`, `invert` | braille/ascii options, as in the CLI | |
 ///
 /// Video files (anything but PNG, JPEG and GIF) are decoded with `ffmpeg`, which must be on
-/// `PATH` while compiling. Encoding runs in the compiler, so an optimised build of this crate
+/// `PATH` while compiling. Encoding runs in the compiler, so an optimized build of this crate
 /// makes video input much faster:
 ///
 /// ```toml
