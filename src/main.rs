@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use clivid::{
-	Clip, ColorDepth, FrameKind, Mode, Video,
+	Clip, ColorDepth, FrameKind, Mode, PlaybackOptions, Video,
 	edit::WriteOptions,
 	encode::{
 		Dither, EncodeOptions,
@@ -11,6 +11,7 @@ use clivid::{
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::str::FromStr;
+use std::time::Duration;
 
 #[derive(Parser)]
 #[command(version, about = "Encode and play back video in the terminal")]
@@ -125,7 +126,12 @@ enum Command {
 		#[arg(long)]
 		duration: Option<f64>,
 	},
-	/// Play a .cvid file full-screen (q, Esc or Ctrl-C to quit)
+	/// Play a .cvid file full-screen
+	///
+	/// Keys: q, Esc or Ctrl-C quit; space pauses; Left and Right seek 5 seconds; + and - change
+	/// the speed; 0 resets the speed; r restarts. --start and --duration (or --end) choose a
+	/// range, and loops repeat just that range. Times are on the video's own timeline, before
+	/// --speed is applied. None of these options change the file.
 	Play {
 		input: PathBuf,
 		/// Number of times to play (0 = forever); defaults to the file's setting
@@ -134,6 +140,24 @@ enum Command {
 		/// Color depth: truecolor, 256, 16 or mono (default: detect from the environment)
 		#[arg(long)]
 		colors: Option<ColorDepth>,
+		/// Seconds into the video at which to start
+		#[arg(long)]
+		start: Option<f64>,
+		/// Seconds to play, counted from --start
+		#[arg(long, conflicts_with = "end")]
+		duration: Option<f64>,
+		/// Second at which to stop
+		#[arg(long)]
+		end: Option<f64>,
+		/// Play this many times as fast (0.5 is half speed)
+		#[arg(long, default_value_t = 1.0)]
+		speed: f64,
+		/// Redraw at most this many times per second, for slow terminals; timing is unaffected
+		#[arg(long)]
+		max_fps: Option<f64>,
+		/// Draw in place below the prompt instead of full-screen, and leave the last frame there
+		#[arg(long)]
+		inline: bool,
 	},
 	/// Change an existing .cvid file: trim, retime, crop, resize, set loops
 	///
@@ -249,10 +273,21 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			std::fs::write(&output, &bytes)?;
 			eprintln!("wrote {} ({} bytes)", output.display(), bytes.len());
 		}
-		Command::Play { input, loops, colors } => {
+		Command::Play { input, loops, colors, start, duration, end, speed, max_fps, inline } => {
 			let bytes = std::fs::read(&input)?;
 			let video = Video::parse(&bytes)?;
-			clivid::player::term::play(&video, &PlayOptions { loops, depth: colors })?;
+			let from = seconds_to_ms("start", start.unwrap_or(0.0))?;
+			let length = match (end, duration) {
+				(Some(end), _) => {
+					let end = seconds_to_ms("end", end)?;
+					Some(end.checked_sub(from).filter(|&n| n > 0).ok_or("--end must be after --start")?)
+				}
+				(None, Some(duration)) => Some(seconds_to_ms("duration", duration)?),
+				(None, None) => None,
+			};
+			let playback =
+				PlaybackOptions { loops, start: Duration::from_millis(from), duration: length.map(Duration::from_millis), speed, max_fps };
+			clivid::player::term::play(&video, &PlayOptions { playback, depth: colors, inline })?;
 		}
 		Command::Edit {
 			input,

@@ -20,7 +20,7 @@ pub use cell::{Cell, Mode, Rgb};
 pub use color::{ColorDepth, Paint, Painter, Styled};
 pub use edit::Clip;
 pub use format::{Decoder, Frame, FrameCursor, FrameKind, Header, Video, Writer};
-pub use playback::Playback;
+pub use playback::{Playback, PlaybackOptions};
 
 use std::fmt;
 
@@ -43,8 +43,8 @@ pub enum Error {
 	},
 	/// Encoding was asked to produce a video from zero frames.
 	NoFrames,
-	/// An edit asked for something that cannot be done, such as cropping outside the video.
-	InvalidEdit(&'static str),
+	/// An option or edit asked for something that cannot be done, such as cropping outside the video.
+	InvalidOption(&'static str),
 }
 
 impl fmt::Display for Error {
@@ -63,7 +63,7 @@ impl fmt::Display for Error {
 				write!(f, "expected {expected} cells, got {actual}")
 			}
 			Error::NoFrames => write!(f, "no frames to encode"),
-			Error::InvalidEdit(what) => write!(f, "cannot edit: {what}"),
+			Error::InvalidOption(what) => write!(f, "invalid option: {what}"),
 		}
 	}
 }

@@ -60,7 +60,7 @@ If glyphs show up as empty boxes, your font lacks them. Use `half` or `quadrant`
 ```
 clivid encode <INPUT> -o <OUTPUT> [options]
 clivid edit <INPUT> -o <OUTPUT> [options]
-clivid play <FILE> [--loops N] [--colors truecolor|256|16|mono]
+clivid play <FILE> [options]
 clivid info <FILE>
 ```
 
@@ -79,6 +79,22 @@ clivid info <FILE>
 | `--dither` | Braille only: `none`, `floyd-steinberg`, `stucki`, `atkinson`, `jjn`, `burkes`, `sierra`, `sierra-2`, `sierra-lite`, `fan` | `floyd-steinberg` |
 | `--threshold` | Braille only: brightness (0-255) above which a dot is lit | 127 |
 | `--invert` | Braille: light dark pixels instead of bright ones. Ascii: reverse the ramp | off |
+
+`play` options never change the file. Times are seconds on the video's own timeline, whatever `--speed` is:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--loops` | Times to play, 0 for forever | the file's setting |
+| `--start` | Second at which to begin | 0 |
+| `--duration`, `--end` | Seconds to play from `--start`, or the second at which to stop. A range past the end is cut there | to the end |
+| `--speed` | Play this many times as fast (`0.5` is half speed) | 1 |
+| `--max-fps` | Redraw at most this many times per second, for slow terminals | no limit |
+| `--colors` | `truecolor`, `256`, `16` or `mono` | detected |
+| `--inline` | Draw below the prompt instead of full-screen, and leave the last frame there. The terminal must be at least as large as the video | off |
+
+With a range, each loop repeats just that range. `--max-fps` only limits drawing: every frame is still decoded on time, so the video keeps its speed and a slow terminal simply shows fewer of the frames. It differs from `edit --fps`, which removes frames from the file.
+
+While playing: `q`, Esc or Ctrl-C quit; space pauses; Left and Right seek 5 seconds (within the range); `+` and `-` change the speed by a quarter; `0` resets the speed; `r` restarts.
 
 Inputs:
 
@@ -136,13 +152,15 @@ The widget centers the picture in the area it is given, crops it if the area is 
 `Playback` and `Painter` do not depend on any UI crate:
 
 - `Playback` owns timing: call `tick` with the time since the last call. It handles frame delays, looping (`set_loops`), pause and restart, and holds the last frame when it finishes.
+- `Playback::with_options(&video, &PlaybackOptions { .. })` overrides what the file says without editing it: `loops`, a `start` and `duration` range that loops repeat, a `speed`, and a `max_fps` limit on how often `tick` reports a changed picture. `set_speed`, `set_max_fps`, `set_range` and `set_loops` change them later.
+- `seek(&video, position)` jumps to a time on the video's timeline, decoding from the nearest key frame. `position()`, `duration()` and `range()` report where playback is, for a progress bar. `tick_with`, `seek_with` and `restart_with` also tell you which cells changed, so you can redraw only those; `until_next_change()` says how long you may sleep.
 - `Painter::new(&video, depth).style(cell)` turns a stored cell into a character plus foreground and background colors at the chosen color depth.
 
 An adapter for another toolkit is a loop over `playback.decoder().cell(col, row)`.
 
 ### Standalone terminal player
 
-The `term` feature provides `clivid::player::term::play`, the full-screen player used by the CLI. It draws only changed cells, wraps each frame in synchronized-output escapes to avoid tearing, skips drawing when it falls behind, and restores the terminal on exit or panic.
+The `term` feature provides `clivid::player::term::play`, the player used by the CLI. `PlayOptions` holds a `PlaybackOptions` (see above), the color depth and `inline`. It draws only changed cells, wraps each frame in synchronized-output escapes to avoid tearing, skips drawing when it falls behind, and restores the terminal on exit or panic.
 
 ## Compile-time embedding with `include_video!`
 
@@ -245,7 +263,7 @@ Cell
 
 - Text cells only. There is no Kitty, iTerm2 or Sixel image support, so resolution is limited to the sub-pixels of a cell.
 - No audio.
-- No seeking. Playback runs forward, though key frames are in the file for a future seek feature.
+- Seeking costs up to one key-frame interval of decoding, and only goes to a time, not to a frame number or a marker.
 - `encode` holds all frames in memory, which is fine for short clips and wasteful for long ones.
 - Video pixel aspect ratio metadata is ignored.
 - Mono assumes light text on a dark background.

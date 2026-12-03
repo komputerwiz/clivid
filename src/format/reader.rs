@@ -278,6 +278,18 @@ impl Decoder {
 		Ok(())
 	}
 
+	/// Replace the whole grid with `cells` (which must have the same size), calling
+	/// `changed(index)` for each cell whose value differs from before.
+	pub(crate) fn restore(&mut self, cells: &[Cell], mut changed: impl FnMut(usize)) {
+		debug_assert_eq!(cells.len(), self.cells.len());
+		for (i, (slot, cell)) in self.cells.iter_mut().zip(cells).enumerate() {
+			if slot != cell {
+				*slot = *cell;
+				changed(i);
+			}
+		}
+	}
+
 	pub fn apply(&mut self, frame: &Frame<'_>) -> Result<()> {
 		self.apply_with(frame, |_| {})
 	}

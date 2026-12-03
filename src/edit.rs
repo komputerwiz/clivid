@@ -88,7 +88,7 @@ impl Clip {
 			}
 		}
 		if kept.is_empty() {
-			return Err(Error::InvalidEdit("the time range contains no frames"));
+			return Err(Error::InvalidOption("the time range contains no frames"));
 		}
 		self.frames = kept;
 		Ok(())
@@ -97,7 +97,7 @@ impl Clip {
 	/// Keep `count` frames (to the end if `None`) starting at frame index `start`.
 	pub fn trim_frames(&mut self, start: usize, count: Option<usize>) -> Result<()> {
 		if start >= self.frames.len() || count == Some(0) {
-			return Err(Error::InvalidEdit("the frame range contains no frames"));
+			return Err(Error::InvalidOption("the frame range contains no frames"));
 		}
 		self.frames.drain(..start);
 		if let Some(count) = count {
@@ -109,7 +109,7 @@ impl Clip {
 	/// Play `factor` times as fast (below 1 is slower) by scaling every delay.
 	pub fn speed(&mut self, factor: f64) -> Result<()> {
 		if !(factor.is_finite() && factor > 0.0) {
-			return Err(Error::InvalidEdit("speed must be a positive number"));
+			return Err(Error::InvalidOption("speed must be a positive number"));
 		}
 		let scale = |ms: u32| ((f64::from(ms) / factor).round().clamp(1.0, f64::from(u32::MAX)) as u32).max(1);
 		for frame in &mut self.frames {
@@ -124,7 +124,7 @@ impl Clip {
 	/// `1000 / fps` ms, starting at 0); the time of dropped frames goes to the frame before them.
 	pub fn limit_fps(&mut self, fps: f64) -> Result<()> {
 		if !(fps.is_finite() && fps > 0.0) {
-			return Err(Error::InvalidEdit("fps must be a positive number"));
+			return Err(Error::InvalidOption("fps must be a positive number"));
 		}
 		const EPS: f64 = 1e-9;
 		let interval = 1000.0 / fps;
@@ -154,10 +154,10 @@ impl Clip {
 	/// Keep the `cols` x `rows` block of cells whose top-left cell is (`x`, `y`).
 	pub fn crop(&mut self, x: u16, y: u16, cols: u16, rows: u16) -> Result<()> {
 		if cols == 0 || rows == 0 {
-			return Err(Error::InvalidEdit("the crop area is empty"));
+			return Err(Error::InvalidOption("the crop area is empty"));
 		}
 		if u32::from(x) + u32::from(cols) > u32::from(self.cols) || u32::from(y) + u32::from(rows) > u32::from(self.rows) {
-			return Err(Error::InvalidEdit("the crop area extends past the video"));
+			return Err(Error::InvalidOption("the crop area extends past the video"));
 		}
 		let (x, y, cols, rows) = (usize::from(x), usize::from(y), usize::from(cols), usize::from(rows));
 		let stride = usize::from(self.cols);
