@@ -1,6 +1,6 @@
 [package]
 name = "clivid"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Encode and play back video in the terminal"
 license = "MIT OR Apache-2.0"
