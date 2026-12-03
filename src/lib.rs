@@ -23,6 +23,7 @@ use std::fmt;
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
 	BadMagic,
 	UnsupportedVersion(u8),
@@ -33,6 +34,8 @@ pub enum Error {
 	/// The file needs a cargo feature of this crate that is not enabled.
 	FeatureDisabled(&'static str),
 	DimensionMismatch { expected: usize, actual: usize },
+	/// Encoding was asked to produce a video from zero frames.
+	NoFrames,
 }
 
 impl fmt::Display for Error {
@@ -50,6 +53,7 @@ impl fmt::Display for Error {
 			Error::DimensionMismatch { expected, actual } => {
 				write!(f, "expected {expected} cells, got {actual}")
 			}
+			Error::NoFrames => write!(f, "no frames to encode"),
 		}
 	}
 }

@@ -69,6 +69,9 @@ fn widest_channel(pixels: &[[u8; 3]]) -> (usize, u8) {
 		.unwrap()
 }
 
+/// Most colors remembered by a `Quantizer` (about 8 MB); results are the same either way.
+const MAX_CACHED: usize = 1 << 18;
+
 /// Maps colors to their nearest palette entry, caching results.
 pub struct Quantizer<'a> {
 	palette: &'a [Rgb],
@@ -83,6 +86,10 @@ impl<'a> Quantizer<'a> {
 	pub fn index(&mut self, color: [u8; 3]) -> u8 {
 		if let Some(&i) = self.cache.get(&color) {
 			return i;
+		}
+		// Averaged cell colors on long videos are nearly all distinct; don't keep them all.
+		if self.cache.len() >= MAX_CACHED {
+			self.cache.clear();
 		}
 		let i = self
 			.palette
@@ -113,6 +120,18 @@ mod tests {
 		assert!(pal.contains(&Rgb::new(255, 0, 0)));
 		assert!(pal.contains(&Rgb::new(0, 0, 255)));
 		assert_eq!(pal.len(), 2);
+	}
+
+	#[test]
+	fn quantizer_stays_correct_when_its_cache_overflows() {
+		let pal = [Rgb::new(0, 0, 0), Rgb::new(255, 255, 255)];
+		let mut q = Quantizer::new(&pal);
+		for n in 0..(MAX_CACHED as u32 * 2 + 10) {
+			let c = [(n >> 8) as u8, n as u8, (n >> 16) as u8];
+			let expected = if c.iter().map(|&v| v as u32).sum::<u32>() > 382 { 1 } else { 0 };
+			assert_eq!(q.index(c), expected);
+		}
+		assert!(q.cache.len() <= MAX_CACHED);
 	}
 
 	#[test]

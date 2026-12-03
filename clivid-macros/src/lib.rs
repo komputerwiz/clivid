@@ -131,6 +131,9 @@ fn apply_settings(settings: &[(String, Value)]) -> Result<(EncodeOptions, VideoO
 	let mut video = VideoOptions::default();
 
 	for (i, (key, value)) in settings.iter().enumerate() {
+		if settings[..i].iter().any(|(earlier, _)| earlier == key) {
+			return Err(BuildError { message: format!("`{key}` is set more than once"), setting: Some(i), at_name: true });
+		}
 		let err = |message: String| BuildError { message, setting: Some(i), at_name: false };
 		let expected = |what: &str| err(format!("`{key}` expects {what}"));
 
@@ -322,6 +325,13 @@ mod tests {
 	}
 	fn message(r: Result<(Vec<u8>, PathBuf), BuildError>) -> String {
 		r.unwrap_err().message
+	}
+
+	#[test]
+	fn a_repeated_setting_is_an_error_at_the_second_name() {
+		let err = apply_settings(&[s("cols", Value::Num(40.0)), s("rows", Value::Num(10.0)), s("cols", Value::Num(50.0))]).unwrap_err();
+		assert_eq!(err.message, "`cols` is set more than once");
+		assert_eq!((err.setting, err.at_name), (Some(2), true));
 	}
 
 	#[test]

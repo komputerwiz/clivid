@@ -57,7 +57,7 @@ impl Default for EncodeOptions {
 /// All frames are scaled to the size derived from the first one.
 pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Result<Vec<u8>> {
 	let Some((first, _)) = frames.first() else {
-		return Err(Error::Corrupt("no frames to encode"));
+		return Err(Error::NoFrames);
 	};
 	let mode = opts.mode;
 	let (ppx, ppy) = mode.pixels_per_cell();
@@ -435,6 +435,11 @@ mod tests {
 		assert_eq!(decoded[0].kind, FrameKind::Key);
 		assert_eq!(decoded[1].kind, FrameKind::Delta);
 		assert!(decoded[1].delay_ms != decoded[2].delay_ms);
+	}
+
+	#[test]
+	fn encoding_nothing_is_an_error() {
+		assert_eq!(encode(&[], &EncodeOptions::default()).unwrap_err(), Error::NoFrames);
 	}
 
 	#[test]

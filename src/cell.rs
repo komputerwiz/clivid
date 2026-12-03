@@ -29,6 +29,7 @@ pub struct Cell {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
+#[non_exhaustive]
 pub enum Mode {
 	/// 1x2 sub-pixels using U+2580 and U+2584. Two colors per cell.
 	HalfBlock = 0,
