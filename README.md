@@ -4,8 +4,6 @@ Encode images, animated GIFs and video into a compact format, and play them back
 
 clivid draws pictures out of Unicode block, sextant, octant and braille characters, with truecolor, 256-color, 16-color and monochrome fallbacks. Conversion happens ahead of time, so playback is cheap: a player only decodes cells and writes them out. That makes it suitable for embedding a short animation in a binary, for example as an easter egg in a TUI.
 
-It grew out of `braille-art`, a separate Svelte tool that turns an image into dithered braille. clivid keeps that idea and adds color, more glyph sets, animation, and a file format.
-
 ## Contents
 
 - [Quick start](#quick-start)
@@ -46,7 +44,7 @@ Each terminal cell shows a glyph, a foreground color and a background color. A m
 | `quadrant` | 2x2 | 2 | Works in any terminal font. |
 | `sextant` | 2x3 | 2 | Needs a font with Unicode 13 "Symbols for Legacy Computing". |
 | `octant` | 2x4 | 2 | Highest resolution. Needs a font with Unicode 16 octants, which few fonts have yet. |
-| `braille` | 2x4 | 1 | Dithered dots over a black background. Port of `braille-art`. |
+| `braille` | 2x4 | 1 | Dithered dots over a black background. |
 | `ascii` | 1x1 | 1 | One character per pixel, chosen by brightness. |
 
 For the two-color modes the encoder looks at the sub-pixels in each cell and picks the glyph and the two colors that minimize squared color error. Braille runs error-diffusion dithering (`--dither`, with ten kernels including Floyd-Steinberg and Atkinson) and colors each cell by the mean of its lit pixels.
@@ -250,13 +248,6 @@ The video tests run real `ffmpeg` and skip themselves when it is missing. Everyt
 `tools/gen_octants.py` regenerates `src/octants.rs`, the 256-entry octant glyph table, from the Unicode character database. It needs a Python whose `unicodedata` is Unicode 16 or newer.
 
 The sample animation in `examples/assets/egg.cvid` is a generated test pattern; the commands that made it are in `examples/ratatui_egg.rs`.
-
-Differences from `braille-art`:
-
-- Braille lights bright pixels by default, because terminals are usually light text on a dark background. `braille-art` lights dark pixels. `--invert` gives the old behavior.
-- The Jarvis-Judice-Ninke kernel uses the standard last row `1 3 5 3 1`. The original had `1 3 4 3 1` (since corrected), so its weights summed to 47/48 and lost a little error.
-- The Fan kernel uses its published second row `1 3 5 0`. The original had `3 5 1 0`, which is Floyd-Steinberg's row and pushes the error one column too far left.
-- Error is not carried across a row edge. The original wraps it onto the next row.
 
 ## License
 

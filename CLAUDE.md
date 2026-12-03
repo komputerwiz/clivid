@@ -18,8 +18,6 @@ cargo run --example ratatui_egg --features ratatui
 
 Features: `term`, `ratatui`, `lz4`, `encode` (implies `lz4`), `cli` (implies `encode` and `term`). The default build has no dependencies and must stay that way. After changing anything that touches features, check `cargo build --no-default-features --features X` for each of them, since cfg gating mistakes only show up there. Warnings should stay at zero.
 
-The braille mode and the dither kernels in `src/encode/dither.rs` are ports of `braille-art`, a separate Svelte/TypeScript project (`src/lib/dither.ts` and `drawBraille` in its page). It is not part of this repository, and the code no longer depends on it.
-
 ## Layout
 
 ```

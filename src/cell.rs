@@ -166,7 +166,7 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn braille_matches_braille_art_layout() {
+	fn braille_uses_unicode_dot_numbering() {
 		// Dots numbered 1..8 down the left column then right column, with 7 and 8 on the bottom row.
 		assert_eq!(Mode::Braille.bit(0, 0), 0);
 		assert_eq!(Mode::Braille.bit(1, 0), 3);
