@@ -7,7 +7,7 @@ license = "MIT OR Apache-2.0"
 readme = "README.md"
 keywords = ["video", "terminal", "tui", "ascii-art", "ratatui"]
 categories = ["multimedia::video", "command-line-interface"]
-rust-version = "1.85"
+rust-version = "1.89"
 exclude = ["/CLAUDE.md", "/.github", "/.editorconfig"]
 repository = "https://github.com/komputerwiz/clivid"
 

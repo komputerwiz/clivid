@@ -50,7 +50,7 @@ tools/              gen_octants.py
 - **Changing the format.** Update the doc comment in `src/format/mod.rs`, the table in `README.md`, and keep reading older files working. New header flags must be added to `KNOWN_FLAGS`, since the reader rejects unknown ones. The version byte is 1 and nothing has been released, so there is no compatibility history yet.
 - **Long skips in delta runs.** A run's skip is a `u16`, so `encode_delta` covers a longer gap of unchanged cells with empty runs (`skip = 65535, count = 0`). Readers must keep accepting zero-count runs.
 - **Playback catch-up.** `Playback::tick` caps catch-up at 500 ms for endless loops only; counted loops still run to completion however large `dt` is. The terminal player and `Playback` share `frame_delay`, which clamps delays to at least 1 ms.
-- **Minimum Rust version.** `rust-version` is 1.85 (edition 2024). Avoid features stabilized later, such as `as_chunks` and `let` chains, even where clippy suggests them. CI builds on 1.85 to enforce this.
+- **Minimum Rust version.** `rust-version` is 1.89, set by what the newest dependencies require (ratatui 0.30, `image` 0.25.10, `uuid`). Avoid features stabilized later. CI builds on 1.89 to enforce this. Lowering it means pinning older dependency versions.
 - **`Decoder::apply_with` reports only cells whose value changed.** The grid starts as default cells, so consumers must treat the first frame as fully dirty (the player does this explicitly).
 - **ratatui versions.** `VideoWidget` implements `StatefulWidget` from `ratatui-core` 0.1, which is what `ratatui` 0.30 uses. A host on another ratatui version needs its own adapter built from `Playback` and `Painter`.
 - **Proc-macro crate cycle.** `clivid-macros` depends on `clivid`, so it cannot be re-exported from `clivid`. Its option parsing and encoding live in plain functions (`apply_settings`, `build`) so they can be unit tested without the `proc_macro` API; only token parsing touches it.
@@ -69,7 +69,7 @@ tools/              gen_octants.py
 - The project is dual licensed MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`; `license` in both `Cargo.toml` files). Source files carry no license headers. Only add dependencies whose licenses are compatible with that (MIT, Apache-2.0, BSD, ISC, Unicode; not GPL or LGPL).
 - Tabs for indentation in every file, including Markdown code blocks (YAML is the exception, since it forbids tabs). No emojis.
 - `.editorconfig` is the source of truth for formatting, and `rustfmt.toml` mirrors it; keep the two in step. `src/octants.rs` is exempt from rustfmt so the generator's output stays stable.
-- CI (`.github/workflows/ci.yml`) runs fmt, clippy with warnings denied, the tests with all and no features, each feature alone, and a 1.85 build. Run the same commands before committing.
+- CI (`.github/workflows/ci.yml`) runs fmt, clippy with warnings denied, the tests with all and no features, each feature alone, and a 1.89 build. Run the same commands before committing.
 - Commit at the end of each milestone, with a message explaining what changed and why. Do not leave finished work uncommitted.
 - Report test failures and skipped steps plainly. When a test fails, check whether the test or the code is wrong before changing either.
 - Prefer measuring to assuming for size and speed claims; the README compression table came from real encodes.

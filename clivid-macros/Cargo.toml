@@ -6,7 +6,7 @@ description = "Compile-time video embedding for clivid"
 license = "MIT OR Apache-2.0"
 keywords = ["video", "terminal", "proc-macro", "embed"]
 categories = ["multimedia::video", "development-tools::procedural-macro-helpers"]
-rust-version = "1.85"
+rust-version = "1.89"
 repository = "https://github.com/komputerwiz/clivid"
 
 [lib]
