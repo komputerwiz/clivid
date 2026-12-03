@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use clivid::{
 	FrameKind, Mode, Video,
-	encode::{Dither, EncodeOptions},
+	encode::{Dither, EncodeOptions, source::{self, VideoOptions}},
 	player::term::PlayOptions,
 };
 use std::path::PathBuf;
@@ -45,7 +45,7 @@ impl From<ModeArg> for Mode {
 
 #[derive(Subcommand)]
 enum Command {
-	/// Convert an image or animated GIF into a .cvid file
+	/// Convert an image, animated GIF or video (needs ffmpeg) into a .cvid file
 	Encode {
 		input: PathBuf,
 		#[arg(short, long)]
@@ -74,6 +74,15 @@ enum Command {
 		/// Braille: light dark pixels instead of bright ones. Ascii: reverse the ramp
 		#[arg(long)]
 		invert: bool,
+		/// Video only: frames per second to sample
+		#[arg(long, default_value_t = 10.0)]
+		fps: f64,
+		/// Video only: seconds to skip at the start
+		#[arg(long)]
+		start: Option<f64>,
+		/// Video only: seconds to encode
+		#[arg(long)]
+		duration: Option<f64>,
 	},
 	/// Play a .cvid file full-screen (q, Esc or Ctrl-C to quit)
 	Play {
@@ -98,8 +107,7 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 	match cli.command {
-		Command::Encode { input, output, cols, rows, colors, keyframe_interval, mode, dither, threshold, invert } => {
-			let frames = clivid::encode::source::load(&input)?;
+		Command::Encode { input, output, cols, rows, colors, keyframe_interval, mode, dither, threshold, invert, fps, start, duration } => {
 			let opts = EncodeOptions {
 				mode: mode.into(),
 				max_cols: cols,
@@ -111,6 +119,8 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 				invert,
 				..Default::default()
 			};
+			let frames = source::load_auto(&input, &opts, &VideoOptions { fps, start, duration })?;
+			eprintln!("read {} frame{}", frames.len(), if frames.len() == 1 { "" } else { "s" });
 			let bytes = clivid::encode::encode(&frames, &opts)?;
 			std::fs::write(&output, &bytes)?;
 			eprintln!("wrote {} ({} bytes)", output.display(), bytes.len());

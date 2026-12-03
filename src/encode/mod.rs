@@ -103,15 +103,25 @@ fn fit(width: u32, height: u32, opts: &EncodeOptions) -> (u32, u32) {
 	(cols, rows)
 }
 
+/// Pixel size an image of `width x height` is encoded at; useful for asking a video
+/// decoder to scale frames up front instead of decoding at full size.
+pub fn pixel_size(width: u32, height: u32, opts: &EncodeOptions) -> (u32, u32) {
+	let (cols, rows) = fit(width, height, opts);
+	let (ppx, ppy) = opts.mode.pixels_per_cell();
+	(cols * ppx, rows * ppy)
+}
+
 /// Resize and flatten transparency onto black.
 fn scale(img: &RgbaImage, width: u32, height: u32) -> RgbImage {
-	let resized = if img.dimensions() == (width, height) {
-		img.clone()
+	let resized;
+	let src = if img.dimensions() == (width, height) {
+		img
 	} else {
-		image::imageops::resize(img, width, height, FilterType::Lanczos3)
+		resized = image::imageops::resize(img, width, height, FilterType::Lanczos3);
+		&resized
 	};
 	RgbImage::from_fn(width, height, |x, y| {
-		let [r, g, b, a] = resized.get_pixel(x, y).0;
+		let [r, g, b, a] = src.get_pixel(x, y).0;
 		let blend = |c: u8| ((c as u32 * a as u32 + 127) / 255) as u8;
 		image::Rgb([blend(r), blend(g), blend(b)])
 	})
