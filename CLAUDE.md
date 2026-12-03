@@ -69,7 +69,7 @@ tools/              gen_octants.py
 - The project is dual licensed MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`; `license` in both `Cargo.toml` files). Source files carry no license headers. Only add dependencies whose licenses are compatible with that (MIT, Apache-2.0, BSD, ISC, Unicode; not GPL or LGPL).
 - Tabs for indentation in every file, including Markdown code blocks (YAML is the exception, since it forbids tabs). No emojis.
 - `.editorconfig` is the source of truth for formatting, and `rustfmt.toml` mirrors it; keep the two in step. `src/octants.rs` is exempt from rustfmt so the generator's output stays stable.
-- CI (`.github/workflows/ci.yml`) runs fmt, clippy with warnings denied, the tests with all and no features, each feature alone, and a 1.89 build. Run the same commands before committing.
+- CI (`.github/workflows/ci.yml`) runs fmt, clippy with warnings denied, the tests with all and no features, each feature alone, and a 1.89 build (pull requests only). It runs on pushes to `master` and on pull requests, and cancels superseded runs. Run the same commands before committing.
 - Commit at the end of each milestone, with a message explaining what changed and why. Do not leave finished work uncommitted.
 - Report test failures and skipped steps plainly. When a test fails, check whether the test or the code is wrong before changing either.
 - Prefer measuring to assuming for size and speed claims; the README compression table came from real encodes.

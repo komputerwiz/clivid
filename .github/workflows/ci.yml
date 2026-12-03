@@ -2,7 +2,13 @@ name: CI
 
 on:
   push:
+    branches: [master]
   pull_request:
+
+# A newer push to the same branch or pull request makes an unfinished run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -29,8 +35,9 @@ jobs:
             cargo build --no-default-features --features "$feature"
           done
 
-  # The oldest Rust named by `rust-version` in Cargo.toml.
+  # The oldest Rust named by `rust-version` in Cargo.toml. Pull requests only; it rarely changes.
   msrv:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
