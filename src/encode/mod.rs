@@ -1,6 +1,7 @@
 //! Convert images into `.cvid` data.
 
 mod palette;
+pub mod source;
 
 use crate::{Cell, Error, Mode, Rgb, Writer};
 use image::{RgbImage, RgbaImage, imageops::FilterType};
@@ -138,6 +139,45 @@ mod tests {
 		let right = dec.cell(3, 0);
 		assert_eq!(video.color(left.fg), Rgb::new(255, 0, 0));
 		assert_eq!(video.color(right.fg), Rgb::new(0, 0, 255));
+	}
+
+	#[test]
+	fn animated_gif_keeps_frames_and_delays() {
+		use crate::FrameKind;
+		use image::{Delay, Frame, codecs::gif::GifEncoder};
+		use std::io::Cursor;
+		use std::time::Duration;
+
+		// A white square sliding across a black 16x16 canvas, 30ms then 70ms then 120ms.
+		let delays = [30u64, 70, 120];
+		let mut buf = Vec::new();
+		{
+			let mut enc = GifEncoder::new(&mut buf);
+			for (n, ms) in delays.iter().enumerate() {
+				let img = RgbaImage::from_fn(16, 16, |x, y| {
+					let on = (x as usize) >= n * 4 && (x as usize) < n * 4 + 4 && y < 4;
+					if on { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) }
+				});
+				enc.encode_frame(Frame::from_parts(img, 0, 0, Delay::from_saturating_duration(Duration::from_millis(*ms))))
+					.unwrap();
+			}
+		}
+
+		let frames = source::load_from_reader(Cursor::new(buf)).unwrap();
+		assert_eq!(frames.len(), 3);
+		// GIF stores centiseconds, so allow rounding to 10ms.
+		for ((_, got), want) in frames.iter().zip(delays) {
+			assert!((*got as i64 - want as i64).abs() <= 10, "{got} vs {want}");
+		}
+
+		let opts = EncodeOptions { max_cols: 16, max_rows: 8, ..Default::default() };
+		let bytes = encode(&frames, &opts).unwrap();
+		let video = Video::parse(&bytes).unwrap();
+		assert_eq!(video.header().frame_count, 3);
+		let decoded: Vec<_> = video.frames().collect::<Result<_, _>>().unwrap();
+		assert_eq!(decoded[0].kind, FrameKind::Key);
+		assert_eq!(decoded[1].kind, FrameKind::Delta);
+		assert!(decoded[1].delay_ms != decoded[2].delay_ms);
 	}
 
 	#[test]

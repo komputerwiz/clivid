@@ -12,7 +12,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-	/// Convert an image into a .cvid file
+	/// Convert an image or animated GIF into a .cvid file
 	Encode {
 		input: PathBuf,
 		#[arg(short, long)]
@@ -54,7 +54,7 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 	match cli.command {
 		Command::Encode { input, output, cols, rows, colors, keyframe_interval } => {
-			let img = image::open(&input)?.to_rgba8();
+			let frames = clivid::encode::source::load(&input)?;
 			let opts = EncodeOptions {
 				max_cols: cols,
 				max_rows: rows,
@@ -62,7 +62,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 				keyframe_interval,
 				..Default::default()
 			};
-			let bytes = clivid::encode::encode(&[(img, 0)], &opts)?;
+			let bytes = clivid::encode::encode(&frames, &opts)?;
 			std::fs::write(&output, &bytes)?;
 			eprintln!("wrote {} ({} bytes)", output.display(), bytes.len());
 		}
