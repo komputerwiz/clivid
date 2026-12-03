@@ -4,9 +4,13 @@ version = "0.1.0"
 edition = "2024"
 description = "Compile-time video embedding for clivid"
 license = "MIT OR Apache-2.0"
+keywords = ["video", "terminal", "proc-macro", "embed"]
+categories = ["multimedia::video", "development-tools::procedural-macro-helpers"]
+rust-version = "1.85"
+# TODO: add `repository` once the GitHub URL exists.
 
 [lib]
 proc-macro = true
 
 [dependencies]
-clivid = { path = "..", features = ["encode", "lz4"] }
+clivid = { version = "0.1.0", path = "..", features = ["encode", "lz4"] }

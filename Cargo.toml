@@ -4,6 +4,12 @@ version = "0.1.0"
 edition = "2024"
 description = "Encode and play back video in the terminal"
 license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["video", "terminal", "tui", "ascii-art", "ratatui"]
+categories = ["multimedia::video", "command-line-interface"]
+rust-version = "1.85"
+exclude = ["/CLAUDE.md", "/.github", "/.editorconfig"]
+# TODO: add `repository` once the GitHub URL exists.
 
 [workspace]
 members = ["clivid-macros"]
