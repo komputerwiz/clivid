@@ -255,6 +255,7 @@ Differences from `braille-art`:
 
 - Braille lights bright pixels by default, because terminals are usually light text on a dark background. `braille-art` lights dark pixels. `--invert` gives the old behavior.
 - The Jarvis-Judice-Ninke kernel uses the standard last row `1 3 5 3 1`. The original had `1 3 4 3 1` (since corrected), so its weights summed to 47/48 and lost a little error.
+- The Fan kernel uses its published second row `1 3 5 0`. The original had `3 5 1 0`, which is Floyd-Steinberg's row and pushes the error one column too far left.
 - Error is not carried across a row edge. The original wraps it onto the next row.
 
 ## License

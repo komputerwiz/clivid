@@ -5,6 +5,8 @@
 //!   when a kernel runs off the right side).
 //! - Jarvis-Judice-Ninke uses the standard last row `1 3 5 3 1`; the original had
 //!   `1 3 4 3 1` (since corrected), so its weights summed to 47/48 and a little error was lost.
+//! - Fan uses its published second row `1 3 5 0` (5/16 straight below the pixel). The original
+//!   had Floyd-Steinberg's `3 5 1 0` there, which shifts the error one column to the left.
 
 use std::str::FromStr;
 
@@ -71,7 +73,7 @@ impl Dither {
 			Dither::SierraFull => (2, &[&[0, 0, 0, 5, 3], &[2, 4, 5, 4, 2], &[0, 2, 3, 2, 0]], 32),
 			Dither::Sierra2 => (2, &[&[0, 0, 0, 4, 3], &[1, 2, 3, 2, 1]], 16),
 			Dither::SierraLite => (2, &[&[0, 0, 0, 2], &[1, 1, 0, 0]], 4),
-			Dither::Fan => (2, &[&[0, 0, 0, 7], &[3, 5, 1, 0]], 16),
+			Dither::Fan => (2, &[&[0, 0, 0, 7], &[1, 3, 5, 0]], 16),
 		};
 		Some(Kernel { origin_x, rows, denominator })
 	}
