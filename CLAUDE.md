@@ -81,6 +81,29 @@ tools/              gen_octants.py
 - Report test failures and skipped steps plainly. When a test fails, check whether the test or the code is wrong before changing either.
 - Prefer measuring to assuming for size and speed claims; the README compression table came from real encodes.
 
+## Versioning
+
+This is a public library and command line tool, so changes to what users can see need more care than they would in a private crate. Nothing has been published or tagged yet; both manifests say 0.1.0. There are two separate version numbers: the crate version (semver) and the `.cvid` format version byte.
+
+- **What counts as public.** Everything `pub` in the library, the CLI's options, defaults and exit codes, the cargo feature names, and the file format. A change to any of them is a breaking change unless it only adds something.
+- **Option structs.** `EncodeOptions`, `PlaybackOptions`, `PlayOptions`, `WriteOptions` and `Header` have public fields and are built with struct literals (the README shows this), so adding a field breaks callers who do not use `..Default::default()`. Before 1.0, decide between `#[non_exhaustive]` plus builders and keeping literals. Until then, write examples with `..Default::default()`.
+- **Enums.** `Error` and `Mode` are `#[non_exhaustive]`, so adding a variant is not breaking for the crate. A new `Mode` is a format change, though: older readers reject the file with `UnknownMode`.
+- **The file format.** Readers must keep reading every file an earlier release wrote. Extend the format with a new header flag (see "Changing the format"); bump the version byte only for a change old readers could not safely ignore, and keep a reader for the old version.
+- **Dependencies in the public API.** `VideoWidget` uses `ratatui-core` types, so moving to a new `ratatui-core` major version is a breaking change for us too. Raising `rust-version` is also treated as breaking before 1.0 and as a minor release after.
+- **Both crates move together.** `clivid-macros` depends on `clivid` by version. Release them in the same step with matching numbers.
+- **Releases are deliberate.** Do not change a version number in a feature commit. Cut a release in its own commit, tag it `vX.Y.Z`, and keep a `CHANGELOG.md` (not created yet) that lists breaking changes first. Before 1.0, a breaking change bumps the minor number (0.1 to 0.2); do not hide one in a patch release.
+- **Checking.** Once there is a first release, run `cargo semver-checks` against the last published version before each release, and add it to CI.
+
+### Criteria for 1.0.0
+
+1.0 promises that nothing breaks until 2.0, so wait until all of these hold:
+
+1. A 0.x release is on crates.io and the ratatui project has shipped the easter egg with it, so the API has met a real consumer.
+2. The format is frozen: golden `.cvid` files (each mode, with and without LZ4) are committed under `tests/` and must keep parsing to known cells, and the format description in `src/format/mod.rs` and the README is complete.
+3. The public API has been reviewed: the option structs question above is settled, nothing is `pub` by accident, and the `ratatui-core` coupling is accepted. Streaming encode (see below) would change `encode::encode`'s signature, so either build it first or decide it will arrive as a new function.
+4. At least one release has gone by with no breaking change, and none is known to be pending.
+5. `cargo semver-checks` runs in CI, `CHANGELOG.md` exists, and the minimum Rust version policy is written down.
+
 ## Known gaps
 
 Not built, in rough order of usefulness: streaming encode for long videos (frames are all held in memory), a GIF/APNG writer for converting back, and Kitty/Sixel output. The mono fallback assumes light text on a dark background.
