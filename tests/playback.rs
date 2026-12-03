@@ -156,3 +156,30 @@ fn delta_frames_accumulate_correctly_across_ticks_and_loops() {
 		}
 	}
 }
+
+#[test]
+fn a_huge_tick_on_an_endless_loop_is_cut_short() {
+	let bytes = video_bytes(&[10; 50], 0);
+	let video = Video::parse(&bytes).unwrap();
+	let mut p = Playback::new(&video).unwrap();
+	let started = std::time::Instant::now();
+	for _ in 0..1000 {
+		p.tick(&video, Duration::from_secs(3600)).unwrap();
+	}
+	assert!(started.elapsed() < Duration::from_secs(2));
+	assert!(!p.is_finished());
+	assert!((1..=50).contains(&glyph(&p)));
+	// Playback still advances normally afterward.
+	let before = p.frame_index();
+	p.tick(&video, MS(10)).unwrap();
+	assert_ne!(p.frame_index(), before);
+}
+
+#[test]
+fn a_huge_tick_still_finishes_a_counted_loop() {
+	let bytes = video_bytes(&[100, 100], 1);
+	let video = Video::parse(&bytes).unwrap();
+	let mut p = Playback::new(&video).unwrap();
+	p.tick(&video, Duration::from_secs(3600)).unwrap();
+	assert!(p.is_finished());
+}

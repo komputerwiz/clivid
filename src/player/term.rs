@@ -101,7 +101,7 @@ fn run(video: &Video<'_>, opts: &PlayOptions) -> io::Result<()> {
 			let frame = frame.map_err(to_io)?;
 			decoder.apply_with(&frame, |i| dirty[i] = true).map_err(to_io)?;
 
-			deadline += Duration::from_millis(frame.delay_ms as u64);
+			deadline += crate::playback::frame_delay(&frame);
 			let now = Instant::now();
 			if now > deadline + Duration::from_millis(500) {
 				// Fell far behind (e.g. process was suspended); don't try to catch up.

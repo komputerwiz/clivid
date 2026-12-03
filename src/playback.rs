@@ -22,8 +22,11 @@ pub struct Playback {
 	finished: bool,
 }
 
-fn frame_delay(frame: &Frame<'_>) -> Duration {
-	// A zero delay would let a tick spin forever.
+/// How far past the current frame's time a looping playback will catch up in one tick.
+const MAX_CATCH_UP: Duration = Duration::from_millis(500);
+
+/// How long a frame is shown. A zero delay would let a tick (or a player loop) spin forever.
+pub(crate) fn frame_delay(frame: &Frame<'_>) -> Duration {
 	Duration::from_millis(frame.delay_ms.max(1) as u64)
 }
 
@@ -67,11 +70,18 @@ impl Playback {
 
 	/// Advance by `dt`, showing as many frames as that time covers. Returns whether
 	/// the picture changed. A paused or finished playback does nothing.
+	///
+	/// A video that loops forever never runs out of frames to catch up on, so a very
+	/// large `dt` (the app was suspended, say) is cut down to half a second of catch-up
+	/// instead of decoding every frame it covers. Videos with a loop count are not cut.
 	pub fn tick(&mut self, video: &Video<'_>, dt: Duration) -> Result<bool> {
 		if self.paused || self.finished {
 			return Ok(false);
 		}
 		self.elapsed += dt;
+		if self.loop_limit == 0 {
+			self.elapsed = self.elapsed.min(self.delay + MAX_CATCH_UP);
+		}
 		let mut advanced = false;
 		while self.elapsed >= self.delay && !self.finished {
 			self.elapsed -= self.delay;
