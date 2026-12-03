@@ -72,7 +72,8 @@ impl<'a> Video<'a> {
 	}
 
 	pub fn palette(&self) -> impl Iterator<Item = Rgb> + 'a {
-		self.palette.chunks_exact(3).map(|c| Rgb::new(c[0], c[1], c[2]))
+		let bytes = self.palette;
+		(0..bytes.len() / 3).map(move |i| Rgb::new(bytes[3 * i], bytes[3 * i + 1], bytes[3 * i + 2]))
 	}
 
 	pub fn frames(&self) -> Frames<'_> {
@@ -236,10 +237,10 @@ impl Decoder {
 				if frame.payload.len() != total * CELL_BYTES {
 					return Err(Error::DimensionMismatch { expected: total, actual: frame.payload.len() / CELL_BYTES });
 				}
-				for i in 0..total {
+				for (i, slot) in self.cells.iter_mut().enumerate() {
 					let cell = read_cell(frame.payload, total, i);
-					if self.cells[i] != cell {
-						self.cells[i] = cell;
+					if *slot != cell {
+						*slot = cell;
 						changed(i);
 					}
 				}

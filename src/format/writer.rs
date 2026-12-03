@@ -123,12 +123,9 @@ impl Writer {
 /// Regroup a frame payload from interleaved cells into glyph, foreground and background planes.
 fn to_planar(kind: u8, payload: &[u8]) -> Vec<u8> {
 	fn planes(cells: &[u8]) -> Vec<u8> {
-		let n = cells.len() / CELL_BYTES;
-		let mut out = vec![0u8; cells.len()];
-		for (i, c) in cells.chunks_exact(CELL_BYTES).enumerate() {
-			out[i] = c[0];
-			out[n + i] = c[1];
-			out[2 * n + i] = c[2];
+		let mut out = Vec::with_capacity(cells.len());
+		for field in 0..CELL_BYTES {
+			out.extend(cells.iter().skip(field).step_by(CELL_BYTES));
 		}
 		out
 	}

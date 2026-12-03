@@ -62,10 +62,11 @@ fn run(
 		})?;
 
 		if event::poll(Duration::from_millis(16))? {
-			if let Event::Key(key) = event::read()? {
-				if key.kind == KeyEventKind::Press && matches!(key.code, KeyCode::Char('q') | KeyCode::Esc) {
+			match event::read()? {
+				Event::Key(key) if key.kind == KeyEventKind::Press && matches!(key.code, KeyCode::Char('q') | KeyCode::Esc) => {
 					return Ok(());
 				}
+				_ => {}
 			}
 		}
 	}
