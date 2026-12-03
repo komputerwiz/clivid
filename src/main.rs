@@ -1,6 +1,7 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use clivid::{
-	ColorDepth, FrameKind, Mode, Video,
+	Clip, ColorDepth, FrameKind, Mode, Video,
+	edit::WriteOptions,
 	encode::{
 		Dither, EncodeOptions,
 		source::{self, VideoOptions},
@@ -9,6 +10,7 @@ use clivid::{
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::str::FromStr;
 
 #[derive(Parser)]
 #[command(version, about = "Encode and play back video in the terminal")]
@@ -44,6 +46,36 @@ impl From<ModeArg> for Mode {
 			ModeArg::Ascii => Mode::Ascii,
 		}
 	}
+}
+
+/// A block of cells to keep, written `COLSxROWS+X+Y`.
+#[derive(Clone, Copy, Debug)]
+struct CropArg {
+	cols: u16,
+	rows: u16,
+	x: u16,
+	y: u16,
+}
+
+impl FromStr for CropArg {
+	type Err = String;
+
+	fn from_str(s: &str) -> Result<Self, String> {
+		let bad = || format!("expected COLSxROWS+X+Y (for example 40x12+5+2), got `{s}`");
+		let (size, offset) = s.split_once('+').ok_or_else(bad)?;
+		let (cols, rows) = size.split_once('x').ok_or_else(bad)?;
+		let (x, y) = offset.split_once('+').ok_or_else(bad)?;
+		let num = |v: &str| v.parse::<u16>().map_err(|_| bad());
+		Ok(CropArg { cols: num(cols)?, rows: num(rows)?, x: num(x)?, y: num(y)? })
+	}
+}
+
+/// Seconds to whole milliseconds, rejecting values that make no sense.
+fn seconds_to_ms(name: &str, seconds: f64) -> Result<u64, String> {
+	if !seconds.is_finite() || seconds < 0.0 {
+		return Err(format!("--{name} must be zero or more seconds"));
+	}
+	Ok((seconds * 1000.0).round() as u64)
 }
 
 #[derive(Subcommand)]
@@ -103,6 +135,68 @@ enum Command {
 		#[arg(long)]
 		colors: Option<ColorDepth>,
 	},
+	/// Change an existing .cvid file: trim, retime, crop, resize, set loops
+	///
+	/// Edits are applied in this order whatever order they are given: trim (--start, --end,
+	/// --duration, --start-frame, --frame-count; all on the original timeline), --speed,
+	/// --fps, --crop, resize (--cols, --rows), --loops. The frames are rewritten, so the
+	/// output may differ in size from the input even when only the loop count changes.
+	Edit {
+		input: PathBuf,
+		#[arg(short, long)]
+		output: PathBuf,
+		/// Seconds to cut from the start
+		#[arg(long, conflicts_with_all = ["start_frame", "frame_count"])]
+		start: Option<f64>,
+		/// Second at which to stop
+		#[arg(long, conflicts_with_all = ["duration", "start_frame", "frame_count"])]
+		end: Option<f64>,
+		/// Seconds to keep, counted from --start
+		#[arg(long, conflicts_with_all = ["start_frame", "frame_count"])]
+		duration: Option<f64>,
+		/// Index of the first frame to keep (0 is the first)
+		#[arg(long)]
+		start_frame: Option<usize>,
+		/// Number of frames to keep
+		#[arg(long)]
+		frame_count: Option<usize>,
+		/// Play this many times as fast (0.5 is half speed)
+		#[arg(long)]
+		speed: Option<f64>,
+		/// Drop frames to show at most this many per second; the duration stays the same
+		#[arg(long)]
+		fps: Option<f64>,
+		/// Keep a block of cells, as COLSxROWS+X+Y (for example 40x12+5+2)
+		#[arg(long)]
+		crop: Option<CropArg>,
+		/// Resize to fit this many columns, keeping the aspect ratio
+		#[arg(long)]
+		cols: Option<u16>,
+		/// Resize to fit this many rows, keeping the aspect ratio
+		#[arg(long)]
+		rows: Option<u16>,
+		/// Resizing braille: error diffusion, as for encode (use what the file was encoded with)
+		#[arg(long, default_value = "floyd-steinberg")]
+		dither: Dither,
+		/// Resizing braille: brightness (0-255) above which a dot is lit
+		#[arg(long, default_value_t = 127)]
+		threshold: u8,
+		/// Resizing braille or ascii: use the same setting the file was encoded with
+		#[arg(long)]
+		invert: bool,
+		/// Times the video should play by default (0 = forever)
+		#[arg(long)]
+		loops: Option<u16>,
+		/// Compress the frames with LZ4 (default: as the input)
+		#[arg(long, conflicts_with = "no_lz4")]
+		lz4: bool,
+		/// Store the frames uncompressed (default: as the input)
+		#[arg(long)]
+		no_lz4: bool,
+		/// Frames between forced key frames
+		#[arg(long, default_value_t = 60)]
+		keyframe_interval: u32,
+	},
 	/// Print information about a .cvid file
 	Info { input: PathBuf },
 }
@@ -159,6 +253,86 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			let bytes = std::fs::read(&input)?;
 			let video = Video::parse(&bytes)?;
 			clivid::player::term::play(&video, &PlayOptions { loops, depth: colors })?;
+		}
+		Command::Edit {
+			input,
+			output,
+			start,
+			end,
+			duration,
+			start_frame,
+			frame_count,
+			speed,
+			fps,
+			crop,
+			cols,
+			rows,
+			dither,
+			threshold,
+			invert,
+			loops,
+			lz4,
+			no_lz4,
+			keyframe_interval,
+		} => {
+			let bytes = std::fs::read(&input)?;
+			let video = Video::parse(&bytes)?;
+			let mut clip = Clip::from_video(&video)?;
+			eprintln!(
+				"read {} frame{}, {:.2}s",
+				clip.frames.len(),
+				if clip.frames.len() == 1 { "" } else { "s" },
+				clip.duration_ms() as f64 / 1000.0
+			);
+
+			if start.is_some() || end.is_some() || duration.is_some() {
+				let from = seconds_to_ms("start", start.unwrap_or(0.0))?;
+				let to = match (end, duration) {
+					(Some(end), _) => Some(seconds_to_ms("end", end)?),
+					(None, Some(duration)) => Some(from + seconds_to_ms("duration", duration)?),
+					(None, None) => None,
+				};
+				clip.trim_time(from, to)?;
+			}
+			if start_frame.is_some() || frame_count.is_some() {
+				clip.trim_frames(start_frame.unwrap_or(0), frame_count)?;
+			}
+			if let Some(factor) = speed {
+				clip.speed(factor)?;
+			}
+			if let Some(fps) = fps {
+				clip.limit_fps(fps)?;
+			}
+			if let Some(CropArg { cols, rows, x, y }) = crop {
+				clip.crop(x, y, cols, rows)?;
+			}
+			if cols.is_some() || rows.is_some() {
+				let opts = EncodeOptions { dither, threshold, invert, ..Default::default() };
+				clivid::encode::resize(&mut clip, cols.unwrap_or(u16::MAX), rows.unwrap_or(u16::MAX), &opts);
+			}
+			if let Some(loops) = loops {
+				clip.loop_count = loops;
+			}
+
+			let lz4 = if lz4 {
+				true
+			} else if no_lz4 {
+				false
+			} else {
+				video.is_compressed()
+			};
+			let out = clip.to_bytes(&WriteOptions { keyframe_interval, lz4 })?;
+			std::fs::write(&output, &out)?;
+			eprintln!(
+				"wrote {} ({} bytes): {} frame{}, {:.2}s, {}x{} cells",
+				output.display(),
+				out.len(),
+				clip.frames.len(),
+				if clip.frames.len() == 1 { "" } else { "s" },
+				clip.duration_ms() as f64 / 1000.0,
+				clip.cols,
+				clip.rows
+			);
 		}
 		Command::Info { input } => {
 			let bytes = std::fs::read(&input)?;

@@ -7,7 +7,7 @@ pub mod source;
 pub use dither::Dither;
 
 use crate::cell::ASCII_RAMP;
-use crate::{Cell, Error, Mode, Rgb, Writer};
+use crate::{Cell, Clip, Error, Mode, Rgb, Writer};
 use image::{RgbImage, RgbaImage, imageops::FilterType};
 use palette::{Quantizer, median_cut};
 
@@ -69,24 +69,10 @@ pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Resul
 	let needs_black = !mode.is_two_color();
 	let colors = opts.colors.clamp(2, 256) as usize;
 	let mut palette = build_palette(&scaled, colors - needs_black as usize);
-	let black = match palette.iter().position(|&c| c == Rgb::default()) {
-		Some(i) => i,
-		None if needs_black => {
-			palette.push(Rgb::default());
-			palette.len() - 1
-		}
-		None => 0,
-	} as u8;
+	let black = black_index(&mut palette, needs_black);
 
 	let mut quant = Quantizer::new(&palette);
-	let mut cells_per_frame = Vec::with_capacity(scaled.len());
-	for img in &scaled {
-		cells_per_frame.push(match mode {
-			Mode::Ascii => ascii_cells(img, opts, &mut quant, black),
-			Mode::Braille => braille_cells(img, opts, &mut quant, black),
-			_ => fitted_cells(img, mode, &mut quant),
-		});
-	}
+	let cells_per_frame: Vec<Vec<Cell>> = scaled.iter().map(|img| image_cells(img, mode, opts, &mut quant, black)).collect();
 
 	let mut writer = Writer::new(mode, cols as u16, rows as u16, palette.clone(), opts.default_delay_ms)?
 		.keyframe_interval(opts.keyframe_interval)
@@ -96,6 +82,78 @@ pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Resul
 		writer.push_frame(cells, *delay)?;
 	}
 	Ok(writer.finish())
+}
+
+/// Index of black in the palette, adding it when a mode that needs a black background
+/// finds none. A full palette cannot grow, so the nearest color to black stands in.
+fn black_index(palette: &mut Vec<Rgb>, needs_black: bool) -> u8 {
+	if let Some(i) = palette.iter().position(|&c| c == Rgb::default()) {
+		return i as u8;
+	}
+	if !needs_black {
+		return 0;
+	}
+	if palette.len() < 256 {
+		palette.push(Rgb::default());
+		return (palette.len() - 1) as u8;
+	}
+	Quantizer::new(palette).index([0, 0, 0])
+}
+
+/// Turn one scaled image into cells for the mode.
+fn image_cells(img: &RgbImage, mode: Mode, opts: &EncodeOptions, quant: &mut Quantizer, black: u8) -> Vec<Cell> {
+	match mode {
+		Mode::Ascii => ascii_cells(img, opts, quant, black),
+		Mode::Braille => braille_cells(img, opts, quant, black),
+		_ => fitted_cells(img, mode, quant),
+	}
+}
+
+/// Draw a cell grid as an image with one pixel per sub-pixel: a lit sub-pixel takes the
+/// cell's foreground color and the others its background. Ascii cells are one pixel in
+/// their foreground color, since their glyph is a brightness rather than a mask.
+fn rasterize(mode: Mode, cols: u16, rows: u16, palette: &[Rgb], cells: &[Cell]) -> RgbImage {
+	let (ppx, ppy) = mode.pixels_per_cell();
+	let color = |i: u8| palette.get(i as usize).map_or([0, 0, 0], |c| [c.r, c.g, c.b]);
+	RgbImage::from_fn(cols as u32 * ppx, rows as u32 * ppy, |px, py| {
+		let cell = cells[(py / ppy) as usize * cols as usize + (px / ppx) as usize];
+		if mode == Mode::Ascii {
+			return image::Rgb(color(cell.fg));
+		}
+		let lit = cell.glyph >> mode.bit(px % ppx, py % ppy) & 1 == 1;
+		image::Rgb(color(if lit { cell.fg } else { cell.bg }))
+	})
+}
+
+/// Change the size of every frame of a clip.
+///
+/// Each frame is drawn back to sub-pixels, scaled, and fitted to cells again using the clip's
+/// existing palette. The new size is the largest that fits `max_cols` x `max_rows` while keeping
+/// the aspect ratio (it may be larger than the old one). Only the dither, threshold and invert
+/// options are read from `opts`; they matter for braille and ascii and should match the settings
+/// the file was encoded with, since the file does not record them.
+pub fn resize(clip: &mut Clip, max_cols: u16, max_rows: u16, opts: &EncodeOptions) {
+	let mode = clip.mode;
+	let (ppx, ppy) = mode.pixels_per_cell();
+	let size_opts = EncodeOptions { max_cols, max_rows, ..opts.clone() };
+	// A cell is twice as tall as it is wide, so the old size in square pixels is cols x 2*rows.
+	let (cols, rows) = fit(clip.cols as u32, clip.rows as u32 * 2, &size_opts);
+	let (width, height) = (cols * ppx, rows * ppy);
+
+	let black = black_index(&mut clip.palette, !mode.is_two_color());
+	let mut quant = Quantizer::new(&clip.palette);
+	let mut frames = Vec::with_capacity(clip.frames.len());
+	for frame in &clip.frames {
+		let img = rasterize(mode, clip.cols, clip.rows, &clip.palette, &frame.cells);
+		let img =
+			if img.dimensions() == (width, height) { img } else { image::imageops::resize(&img, width, height, FilterType::Lanczos3) };
+		frames.push(image_cells(&img, mode, opts, &mut quant, black));
+	}
+	for (frame, cells) in clip.frames.iter_mut().zip(frames) {
+		frame.cells = cells;
+	}
+	clip.cols = cols as u16;
+	clip.rows = rows as u16;
 }
 
 /// Largest size in cells that fits the budget while keeping the aspect ratio.
@@ -424,6 +482,64 @@ mod tests {
 	#[test]
 	fn encoding_nothing_is_an_error() {
 		assert_eq!(encode(&[], &EncodeOptions::default()).unwrap_err(), Error::NoFrames);
+	}
+
+	#[test]
+	fn rasterizing_and_fitting_again_reproduces_every_mode() {
+		let img = RgbaImage::from_fn(24, 24, |x, y| image::Rgba([(x * 10) as u8, (y * 10) as u8, ((x ^ y) * 9) as u8, 255]));
+		for mode in [Mode::HalfBlock, Mode::Quadrant, Mode::Sextant, Mode::Octant] {
+			let bytes = encode(&[(img.clone(), 0)], &opts(mode, 6, 3)).unwrap();
+			let video = Video::parse(&bytes).unwrap();
+			let mut clip = Clip::from_video(&video).unwrap();
+			let before = clip.frames[0].cells.clone();
+			let (cols, rows) = (clip.cols, clip.rows);
+			// Resizing to the size it already has must not change what is drawn.
+			resize(&mut clip, cols, rows, &EncodeOptions::default());
+			assert_eq!((clip.cols, clip.rows), (cols, rows), "{mode:?}");
+			let palette = &clip.palette;
+			let shown = |cells: &[Cell]| rasterize(mode, cols, rows, palette, cells);
+			assert_eq!(shown(&clip.frames[0].cells), shown(&before), "{mode:?}");
+		}
+	}
+
+	#[test]
+	fn resize_keeps_the_aspect_ratio_and_the_budget() {
+		let img = RgbaImage::from_fn(160, 90, |x, y| image::Rgba([(x * 2) as u8, (y * 3) as u8, 90, 255]));
+		for mode in Mode::ALL {
+			let bytes = encode(&[(img.clone(), 0), (img.clone(), 0)], &opts(mode, 40, 12)).unwrap();
+			let mut clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
+			let ratio = |c: &Clip| c.cols as f64 / (c.rows as f64 * 2.0);
+			let before = ratio(&clip);
+
+			resize(&mut clip, 20, 20, &EncodeOptions::default());
+			assert!(clip.cols <= 20 && clip.rows <= 20 && clip.cols > 0 && clip.rows > 0, "{mode:?}");
+			assert!((ratio(&clip) - before).abs() < 0.2, "{mode:?}: {} vs {before}", ratio(&clip));
+			assert_eq!(clip.frames.len(), 2);
+			for cell in clip.frames.iter().flat_map(|f| &f.cells) {
+				assert!((cell.glyph as usize) < mode.glyph_count(), "{mode:?}");
+				assert!((cell.fg as usize) < clip.palette.len() && (cell.bg as usize) < clip.palette.len(), "{mode:?}");
+			}
+			assert_eq!(clip.frames[0].cells.len(), clip.cols as usize * clip.rows as usize);
+
+			// The result is a valid file.
+			let out = clip.to_bytes(&crate::edit::WriteOptions::default()).unwrap();
+			Video::parse(&out).unwrap();
+		}
+	}
+
+	#[test]
+	fn resize_can_grow_with_only_one_bound() {
+		let img = RgbaImage::from_fn(8, 8, |x, _| if x < 4 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) });
+		let bytes = encode(&[(img, 0)], &opts(Mode::HalfBlock, 4, 2)).unwrap();
+		let mut clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
+		assert_eq!((clip.cols, clip.rows), (4, 2));
+		resize(&mut clip, 8, u16::MAX, &EncodeOptions::default());
+		assert_eq!((clip.cols, clip.rows), (8, 4));
+		let left = clip.palette[clip.frames[0].cells[0].fg as usize];
+		let right = clip.palette[clip.frames[0].cells[7].fg as usize];
+		// Scaling blends a little at the edges, so check which color dominates.
+		assert!(left.r > 200 && left.b < 60, "{left:?}");
+		assert!(right.b > 200 && right.r < 60, "{right:?}");
 	}
 
 	#[test]

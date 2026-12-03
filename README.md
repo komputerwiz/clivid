@@ -9,6 +9,7 @@ clivid draws pictures out of Unicode block, sextant, octant and braille characte
 - [Quick start](#quick-start)
 - [Render modes](#render-modes)
 - [Command line](#command-line)
+- [Editing a file](#editing-a-file)
 - [Embedding in an application](#embedding-in-an-application)
 - [Compile-time embedding with `include_video!`](#compile-time-embedding-with-include_video)
 - [Color depth](#color-depth)
@@ -32,6 +33,9 @@ target/release/clivid play clip.cvid
 
 # Show what is inside.
 target/release/clivid info clip.cvid
+
+# Change it later: keep seconds 2 to 5, double the speed, drop to 8 fps.
+target/release/clivid edit clip.cvid -o short.cvid --start 2 --end 5 --speed 2 --fps 8
 ```
 
 ## Render modes
@@ -55,6 +59,7 @@ If glyphs show up as empty boxes, your font lacks them. Use `half` or `quadrant`
 
 ```
 clivid encode <INPUT> -o <OUTPUT> [options]
+clivid edit <INPUT> -o <OUTPUT> [options]
 clivid play <FILE> [--loops N] [--colors truecolor|256|16|mono]
 clivid info <FILE>
 ```
@@ -79,6 +84,19 @@ Inputs:
 
 - PNG, JPEG and GIF are read directly. Animated GIFs keep every frame and its delay.
 - Anything else is treated as video and decoded by running `ffmpeg`, which must be on `PATH`. `ffmpeg` also handles rotation metadata and scales frames to the output size, so memory use stays small.
+
+## Editing a file
+
+`edit` changes an existing `.cvid` file without the original source. It decodes every frame, applies the edits and writes a new file, so it never changes the input. The edits are always applied in this order, whatever order the options are given:
+
+1. Trim, on the original timeline: `--start`, `--end`, `--duration` (seconds) or `--start-frame`, `--frame-count`. The two kinds cannot be mixed. A frame that straddles a boundary is kept with a shortened delay.
+2. `--speed X` plays `X` times as fast by scaling every delay (`0.5` is half speed). No frames are dropped.
+3. `--fps F` drops frames so that at most about `F` are shown per second. A frame is kept if it is on screen at one of the ticks `0, 1/F, 2/F, ...` seconds, and the time of dropped frames goes to the frame before them, so the duration does not change. A file already at or below `F` is left alone. It runs after `--speed`, so the rate is that of the sped-up video.
+4. `--crop COLSxROWS+X+Y` keeps a block of cells, counted from the top left.
+5. `--cols N` and/or `--rows N` resize to fit, keeping the aspect ratio. Frames are drawn back to sub-pixels, scaled and fitted to cells again using the file's existing palette, so no new colors appear. Resizing can enlarge, but it cannot add detail the cells did not hold. For braille and ascii files, pass the same `--dither`, `--threshold` and `--invert` that were used to encode, because the file does not record them.
+6. `--loops N` sets the default number of plays (0 for forever). Frames are not repeated in the file.
+
+The output is compressed with LZ4 if the input was; `--lz4` and `--no-lz4` override that. Palette entries that no cell uses any more are dropped. `--keyframe-interval` works as in `encode`. Every edit is lossy in the sense that the file is written again, but trimming, speed, crop and loops copy cells exactly.
 
 ## Embedding in an application
 
