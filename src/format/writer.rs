@@ -192,7 +192,14 @@ fn encode_delta(prev: &[Cell], next: &[Cell]) -> Vec<u8> {
 		}
 		let end = end.min(start + MAX_RUN);
 
-		out.extend_from_slice(&((start - pos) as u16).to_le_bytes());
+		// A gap longer than a u16 can hold is covered by empty runs that only skip.
+		let mut gap = start - pos;
+		while gap > MAX_RUN {
+			out.extend_from_slice(&u16::MAX.to_le_bytes());
+			out.extend_from_slice(&0u16.to_le_bytes());
+			gap -= MAX_RUN;
+		}
+		out.extend_from_slice(&(gap as u16).to_le_bytes());
 		out.extend_from_slice(&((end - start) as u16).to_le_bytes());
 		for c in &next[start..end] {
 			out.extend_from_slice(&[c.glyph, c.fg, c.bg]);

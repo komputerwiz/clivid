@@ -108,3 +108,45 @@ fn compressed_files_need_the_lz4_feature() {
 	bytes[20] |= 1; // header flags: LZ4
 	assert_eq!(Video::parse(&bytes).unwrap_err(), clivid::Error::FeatureDisabled("lz4"));
 }
+
+/// A gap of unchanged cells longer than a u16 can express must not wrap around.
+#[test]
+fn delta_skips_longer_than_u16() {
+	let (cols, rows) = (300usize, 300usize);
+	let a = grid(cols, rows, |_| Cell::default());
+	let mut b = a.clone();
+	b[cols * rows - 1].glyph = 1;
+	let mut c = b.clone();
+	c[0].fg = 2;
+	c[cols * rows - 1].bg = 3;
+
+	let build = |lz4: bool| {
+		let w = Writer::new(Mode::HalfBlock, cols as u16, rows as u16, palette(), 40).unwrap();
+		#[cfg(feature = "lz4")]
+		let w = w.lz4(lz4);
+		#[cfg(not(feature = "lz4"))]
+		let _ = lz4;
+		let mut w = w;
+		for cells in [&a, &b, &c] {
+			w.push_frame(cells, 0).unwrap();
+		}
+		w.finish()
+	};
+
+	let mut variants = vec![false];
+	if cfg!(feature = "lz4") {
+		variants.push(true);
+	}
+	for lz4 in variants {
+		let bytes = build(lz4);
+		let video = Video::parse(&bytes).unwrap();
+		let frames: Vec<_> = video.frames().collect::<Result<_, _>>().unwrap();
+		assert_eq!(frames[1].kind, FrameKind::Delta);
+		assert_eq!(frames[2].kind, FrameKind::Delta);
+		let mut dec = video.decoder();
+		for (frame, expected) in frames.iter().zip([&a, &b, &c]) {
+			dec.apply(frame).unwrap();
+			assert_eq!(dec.cells(), expected.as_slice(), "lz4 = {lz4}");
+		}
+	}
+}
