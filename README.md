@@ -1,0 +1,257 @@
+# clivid
+
+Encode images, animated GIFs and video into a compact format, and play them back as colour text in a terminal.
+
+clivid draws pictures out of Unicode block, sextant, octant and braille characters, with truecolor, 256-colour, 16-colour and monochrome fallbacks. Conversion happens ahead of time, so playback is cheap: a player only decodes cells and writes them out. That makes it suitable for embedding a short animation in a binary, for example as an easter egg in a TUI.
+
+It grew out of `braille-art`, a separate Svelte tool that turns an image into dithered braille. clivid keeps that idea and adds colour, more glyph sets, animation, and a file format.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Render modes](#render-modes)
+- [Command line](#command-line)
+- [Embedding in an application](#embedding-in-an-application)
+- [Compile-time embedding with `include_video!`](#compile-time-embedding-with-include_video)
+- [Colour depth](#colour-depth)
+- [Cargo features](#cargo-features)
+- [The `.cvid` format](#the-cvid-format)
+- [Limitations](#limitations)
+- [Development](#development)
+
+## Quick start
+
+```sh
+# Build the command line tool.
+cargo build --release --features cli
+
+# Convert an image, animated GIF, or (with ffmpeg installed) a video.
+target/release/clivid encode clip.mp4 -o clip.cvid --cols 80 --rows 24 --fps 12
+
+# Play it. Press q, Esc or Ctrl-C to quit.
+target/release/clivid play clip.cvid
+
+# Show what is inside.
+target/release/clivid info clip.cvid
+```
+
+## Render modes
+
+Each terminal cell shows a glyph, a foreground colour and a background colour. A mode decides how many sub-pixels a cell is divided into. Pick one with `--mode`.
+
+| Mode | Sub-pixels per cell | Colours per cell | Notes |
+|---|---|---|---|
+| `half` (default) | 1x2 | 2 | Every pixel is exact. Works in any terminal font. |
+| `quadrant` | 2x2 | 2 | Works in any terminal font. |
+| `sextant` | 2x3 | 2 | Needs a font with Unicode 13 "Symbols for Legacy Computing". |
+| `octant` | 2x4 | 2 | Highest resolution. Needs a font with Unicode 16 octants, which few fonts have yet. |
+| `braille` | 2x4 | 1 | Dithered dots over a black background. Port of `braille-art`. |
+| `ascii` | 1x1 | 1 | One character per pixel, chosen by brightness. |
+
+For the two-colour modes the encoder looks at the sub-pixels in each cell and picks the glyph and the two colours that minimise squared colour error. Braille runs error-diffusion dithering (`--dither`, with ten kernels including Floyd-Steinberg and Atkinson) and colours each cell by the mean of its lit pixels.
+
+If glyphs show up as empty boxes, your font lacks them. Use `half` or `quadrant`, or try a font with better coverage.
+
+## Command line
+
+```
+clivid encode <INPUT> -o <OUTPUT> [options]
+clivid play <FILE> [--loops N] [--colors truecolor|256|16|mono]
+clivid info <FILE>
+```
+
+`encode` options:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--mode` | Render mode, see above | `half` |
+| `--cols`, `--rows` | Maximum size in terminal cells. The picture keeps its aspect ratio, assuming a cell is twice as tall as it is wide | 80, 24 |
+| `--colors` | Palette size, 2 to 256 | 256 |
+| `--loops` | Times to play by default, 0 for forever | 0 |
+| `--lz4` | Compress the frames (see [Cargo features](#cargo-features)) | off |
+| `--keyframe-interval` | Frames between full key frames | 60 |
+| `--fps` | Video only: frames per second to sample | 10 |
+| `--start`, `--duration` | Video only: seconds to skip and to keep | whole video |
+| `--dither` | Braille only: `none`, `floyd-steinberg`, `stucki`, `atkinson`, `jjn`, `burkes`, `sierra`, `sierra-2`, `sierra-lite`, `fan` | `floyd-steinberg` |
+| `--threshold` | Braille only: brightness (0-255) above which a dot is lit | 127 |
+| `--invert` | Braille: light dark pixels instead of bright ones. Ascii: reverse the ramp | off |
+
+Inputs:
+
+- PNG, JPEG and GIF are read directly. Animated GIFs keep every frame and its delay.
+- Anything else is treated as video and decoded by running `ffmpeg`, which must be on `PATH`. `ffmpeg` also handles rotation metadata and scales frames to the output size, so memory use stays small.
+
+## Embedding in an application
+
+Depend on clivid with only the features you need. With no features at all it has no dependencies; it can read a `.cvid` and give you cells to draw.
+
+```toml
+[dependencies]
+clivid = { path = "../clivid", features = ["ratatui"] }
+```
+
+### ratatui
+
+The `ratatui` feature provides a stateful widget. It is built on `ratatui-core` 0.1, the version shared with `ratatui` 0.30.
+
+```rust
+static EGG: &[u8] = include_bytes!("egg.cvid");
+
+let video = clivid::Video::parse(EGG)?;
+let widget = clivid::ratatui::VideoWidget::new(&video);
+let mut playback = clivid::Playback::new(&video)?;
+
+// Each pass through your draw loop:
+playback.tick(&video, last_tick.elapsed())?;
+terminal.draw(|frame| frame.render_stateful_widget(&widget, area, &mut playback))?;
+```
+
+`examples/ratatui_egg.rs` is a complete runnable version:
+
+```sh
+cargo run --example ratatui_egg --features ratatui
+```
+
+The widget centres the picture in the area it is given, crops it if the area is too small, and leaves cells outside the picture alone. `VideoWidget::size()` reports the picture size so you can lay out an area that fits.
+
+### Another UI toolkit or ratatui version
+
+`Playback` and `Painter` do not depend on any UI crate:
+
+- `Playback` owns timing: call `tick` with the time since the last call. It handles frame delays, looping (`set_loops`), pause and restart, and holds the last frame when it finishes.
+- `Painter::new(&video, depth).style(cell)` turns a stored cell into a character plus foreground and background colours at the chosen colour depth.
+
+An adapter for another toolkit is a loop over `playback.decoder().cell(col, row)`.
+
+### Standalone terminal player
+
+The `term` feature provides `clivid::player::term::play`, the full-screen player used by the CLI. It draws only changed cells, wraps each frame in synchronised-output escapes to avoid tearing, skips drawing when it falls behind, and restores the terminal on exit or panic.
+
+## Compile-time embedding with `include_video!`
+
+The `clivid-macros` crate converts a source file while your crate compiles, so you can keep an `.mp4` or `.gif` in the repository instead of a pre-built `.cvid`.
+
+```toml
+[dependencies]
+clivid = { path = "../clivid", features = ["ratatui"] }
+clivid-macros = { path = "../clivid/clivid-macros" }
+```
+
+```rust
+static EGG: &[u8] = clivid_macros::include_video!(
+	"assets/egg.mp4",
+	mode = "octant",
+	cols = 40,
+	rows = 12,
+	fps = 12,
+	colors = 64,
+	loops = 1,
+);
+
+let video = clivid::Video::parse(EGG)?;
+```
+
+- The first argument is the source path. Relative paths resolve from your crate's `Cargo.toml` directory. Editing the source file rebuilds the crate, and the source itself is not linked into your binary.
+- The settings are the same as the `encode` options: `mode`, `cols`, `rows`, `colors`, `lz4`, `loops`, `keyframe_interval`, `fps`, `start`, `duration`, `dither`, `threshold`, `invert`.
+- Mistakes are compile errors that point at the path, setting name or value.
+- `lz4` defaults to false so the output reads with clivid's default features. If you set `lz4 = true`, enable clivid's `lz4` feature in your crate.
+- Video input needs `ffmpeg` on `PATH` at compile time. The encoder runs inside the compiler, so a debug build can be slow on video. Optimising build scripts and proc-macros helps:
+
+```toml
+[profile.dev.build-override]
+opt-level = 3
+```
+
+## Colour depth
+
+Files store 24-bit palette colours. At playback the colour depth is detected from the environment:
+
+| Condition | Depth |
+|---|---|
+| `NO_COLOR` set and non-empty, or `TERM=dumb` | mono |
+| `COLORTERM` is `truecolor` or `24bit`, or `TERM` contains `direct` | truecolor |
+| Apple Terminal, or `TERM` contains `256color` | 256 colours |
+| anything else | 16 colours |
+
+Override it with `clivid play --colors ...` or `VideoWidget::with_depth`. Colours are mapped to the xterm 256 palette (colour cube or grey ramp, skipping the theme-dependent first 16) or to the 16 ANSI colours using a perceptual distance.
+
+In mono mode each sub-pixel is thresholded on brightness and drawn lit or unlit, so shapes survive without colour. Mono assumes light text on a dark background. For a good monochrome picture, encode with `--mode braille`, which dithers.
+
+## Cargo features
+
+| Feature | Adds | Dependencies |
+|---|---|---|
+| (none) | Reading `.cvid`, `Playback`, `Painter`, `Writer` | none |
+| `term` | Full-screen terminal player | `crossterm` |
+| `ratatui` | `VideoWidget` | `ratatui-core` |
+| `lz4` | Reading and writing LZ4-compressed files | `lz4_flex` (pure Rust) |
+| `encode` | `clivid::encode`: image, GIF and video to `.cvid`. Implies `lz4` | `image` |
+| `cli` | The `clivid` executable. Implies `encode` and `term` | `clap` |
+
+Compression helps most on flat or smooth content and least on noisy footage. Measured on 70x22-cell encodes, compared with the uncompressed file:
+
+| Content | `half` | `octant` | `braille` |
+|---|---|---|---|
+| Real footage | -24% | 0% | -31% |
+| Flat colour shapes | -31% | -17% | -42% |
+| Smooth gradient animation | -45% | -24% | -48% |
+
+A compressed file is decompressed once when it is parsed, so it uses memory for the decompressed frames. An uncompressed file is used in place from the bytes you give it.
+
+## The `.cvid` format
+
+All integers are little endian.
+
+```
+Header (21 bytes)
+	magic "CVID", version u8 (1), mode u8, cols u16, rows u16, frame_count u32,
+	default_delay_ms u16, loop_count u16 (0 = forever), palette_len u16, flags u8
+	flags: bit 0 = frame data is LZ4 compressed, bit 1 = cells are stored as planes
+Palette
+	palette_len x (r, g, b), at most 256 entries
+Frame data
+	if bit 0: u32 uncompressed length, then one LZ4 block
+	frames, each:
+		delay_ms u16 (0 = use default), kind u8 (0 key, 1 delta), payload_len u32, payload
+Key frame payload
+	cols * rows cells
+Delta frame payload
+	repeated: skip u16, count u16, then count cells
+Cell
+	glyph u8, fg u8, bg u8 (palette indices)
+	with bit 1 set, each run of cells is stored as all glyphs, then all fg, then all bg
+```
+
+`glyph` is a bitmask of the sub-pixels drawn in the foreground colour, in the bit order given by `Mode::bit`. For `ascii` it is an index into the brightness ramp. The first frame is always a key frame, and the writer inserts another every `--keyframe-interval` frames and whenever a delta would be larger than a key frame. Writers set bit 1 together with bit 0, because planes compress much better than interleaved cells.
+
+## Limitations
+
+- Text cells only. There is no Kitty, iTerm2 or Sixel image support, so resolution is limited to the sub-pixels of a cell.
+- No audio.
+- No seeking. Playback runs forward, though key frames are in the file for a future seek feature.
+- `encode` holds all frames in memory, which is fine for short clips and wasteful for long ones.
+- Video pixel aspect ratio metadata is ignored.
+- Mono assumes light text on a dark background.
+- Sextant and octant glyphs need terminal fonts that include them.
+
+## Development
+
+```sh
+# Everything, including the macro crate.
+cargo test --workspace --all-features
+
+# The dependency-free core on its own.
+cargo test --no-default-features
+```
+
+The video tests run real `ffmpeg` and skip themselves when it is missing. Everything is also tested with and without the `lz4` feature.
+
+`tools/gen_octants.py` regenerates `src/octants.rs`, the 256-entry octant glyph table, from the Unicode character database. It needs a Python whose `unicodedata` is Unicode 16 or newer.
+
+The sample animation in `examples/assets/egg.cvid` is a generated test pattern; the commands that made it are in `examples/ratatui_egg.rs`.
+
+Differences from `braille-art`:
+
+- Braille lights bright pixels by default, because terminals are usually light text on a dark background. `braille-art` lights dark pixels. `--invert` gives the old behaviour.
+- The Jarvis-Judice-Ninke kernel uses the standard last row `1 3 5 3 1`. The original has `1 3 4 3 1`, so its weights sum to 47/48 and lose a little error.
+- Error is not carried across a row edge. The original wraps it onto the next row.
