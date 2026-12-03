@@ -24,6 +24,8 @@ pub struct EncodeOptions {
 	pub default_delay_ms: u16,
 	/// Times the video should play (0 = forever); stored in the file as a default.
 	pub loops: u16,
+	/// Compress the frame data with LZ4. Reading the file then needs clivid's `lz4` feature.
+	pub lz4: bool,
 	/// Braille only: error diffusion used to choose which dots are lit.
 	pub dither: Dither,
 	/// Braille only: luma (0..=255) above which a dot is lit.
@@ -42,6 +44,7 @@ impl Default for EncodeOptions {
 			keyframe_interval: 60,
 			default_delay_ms: 100,
 			loops: 0,
+			lz4: false,
 			dither: Dither::FloydSteinberg,
 			threshold: 127,
 			invert: false,
@@ -87,7 +90,8 @@ pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Resul
 
 	let mut writer = Writer::new(mode, cols as u16, rows as u16, palette.clone(), opts.default_delay_ms)?
 		.keyframe_interval(opts.keyframe_interval)
-		.loop_count(opts.loops);
+		.loop_count(opts.loops)
+		.lz4(opts.lz4);
 	for (cells, (_, delay)) in cells_per_frame.iter().zip(frames) {
 		writer.push_frame(cells, *delay)?;
 	}

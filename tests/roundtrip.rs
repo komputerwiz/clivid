@@ -97,3 +97,14 @@ fn rejects_bad_input() {
 	let video = Video::parse(&bytes).unwrap();
 	assert!(video.frames().next().unwrap().is_err());
 }
+
+/// Without the `lz4` feature a compressed file is refused with a clear error.
+#[cfg(not(feature = "lz4"))]
+#[test]
+fn compressed_files_need_the_lz4_feature() {
+	let mut w = Writer::new(Mode::HalfBlock, 2, 2, palette(), 40).unwrap();
+	w.push_frame(&grid(2, 2, |_| Cell::default()), 0).unwrap();
+	let mut bytes = w.finish();
+	bytes[20] |= 1; // header flags: LZ4
+	assert_eq!(Video::parse(&bytes).unwrap_err(), clivid::Error::FeatureDisabled("lz4"));
+}

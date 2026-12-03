@@ -6,18 +6,21 @@ description = "Encode and play back video in the terminal"
 
 [features]
 default = []
+# LZ4-compressed frame data: reading it, and writing it with Writer::lz4.
+lz4 = ["dep:lz4_flex"]
 # Standalone terminal player (crossterm).
 term = ["dep:crossterm"]
 # A ratatui widget (VideoWidget) for playing video inside a TUI.
 ratatui = ["dep:ratatui-core"]
 # Image/video to .cvid conversion.
-encode = ["dep:image"]
+encode = ["dep:image", "lz4"]
 # The `clivid` command line tool.
 cli = ["encode", "term", "dep:clap"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"], optional = true }
 crossterm = { version = "0.29", optional = true }
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"], optional = true }
 ratatui-core = { version = "0.1", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"], optional = true }
 

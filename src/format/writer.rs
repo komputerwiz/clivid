@@ -1,5 +1,5 @@
 use super::CELL_BYTES;
-use super::header::Header;
+use super::header::{FLAG_LZ4, FLAG_PLANAR, Header};
 use crate::{Cell, Error, Mode, Result, Rgb};
 
 /// Builds a `.cvid` file in memory. Frames after the first are stored as deltas
@@ -11,6 +11,8 @@ pub struct Writer {
 	since_key: u32,
 	prev: Vec<Cell>,
 	frames: Vec<u8>,
+	lz4: bool,
+	planar: bool,
 }
 
 impl Writer {
@@ -39,11 +41,24 @@ impl Writer {
 			since_key: 0,
 			prev: Vec::new(),
 			frames: Vec::new(),
+			lz4: false,
+			planar: false,
 		})
 	}
 
 	pub fn keyframe_interval(mut self, frames: u32) -> Self {
 		self.keyframe_interval = frames.max(1);
+		self
+	}
+
+	/// Compress the frame data with LZ4. Reading such a file needs the `lz4` feature.
+	///
+	/// This also stores cells as separate glyph, foreground and background planes, which
+	/// LZ4 compresses much better than interleaved cells. Call it before `push_frame`.
+	#[cfg(feature = "lz4")]
+	pub fn lz4(mut self, on: bool) -> Self {
+		self.lz4 = on;
+		self.planar = on;
 		self
 	}
 
@@ -78,6 +93,7 @@ impl Writer {
 			}
 		};
 
+		let payload = if self.planar { to_planar(kind, &payload) } else { payload };
 		self.since_key = if kind == 0 { 1 } else { self.since_key + 1 };
 		self.frames.extend_from_slice(&delay_ms.to_le_bytes());
 		self.frames.push(kind);
@@ -90,14 +106,60 @@ impl Writer {
 	}
 
 	pub fn finish(self) -> Vec<u8> {
-		let mut out = Vec::with_capacity(21 + self.palette.len() * 3 + self.frames.len());
-		self.header.write(self.palette.len() as u16, &mut out);
-		for c in &self.palette {
+		let Writer { mut header, palette, frames, lz4, planar, .. } = self;
+		if planar {
+			header.flags |= FLAG_PLANAR;
+		}
+
+		#[cfg(feature = "lz4")]
+		let frames = if lz4 {
+			header.flags |= FLAG_LZ4;
+			let len = u32::try_from(frames.len()).expect("frame data larger than 4 GiB");
+			let mut region = len.to_le_bytes().to_vec();
+			region.extend_from_slice(&lz4_flex::block::compress(&frames));
+			region
+		} else {
+			frames
+		};
+		#[cfg(not(feature = "lz4"))]
+		let _ = (lz4, FLAG_LZ4, &mut header);
+
+		let mut out = Vec::with_capacity(21 + palette.len() * 3 + frames.len());
+		header.write(palette.len() as u16, &mut out);
+		for c in &palette {
 			out.extend_from_slice(&[c.r, c.g, c.b]);
 		}
-		out.extend_from_slice(&self.frames);
+		out.extend_from_slice(&frames);
 		out
 	}
+}
+
+/// Regroup a frame payload from interleaved cells into glyph, foreground and background planes.
+fn to_planar(kind: u8, payload: &[u8]) -> Vec<u8> {
+	fn planes(cells: &[u8]) -> Vec<u8> {
+		let n = cells.len() / CELL_BYTES;
+		let mut out = vec![0u8; cells.len()];
+		for (i, c) in cells.chunks_exact(CELL_BYTES).enumerate() {
+			out[i] = c[0];
+			out[n + i] = c[1];
+			out[2 * n + i] = c[2];
+		}
+		out
+	}
+
+	if kind == 0 {
+		return planes(payload);
+	}
+	let mut out = Vec::with_capacity(payload.len());
+	let mut p = payload;
+	while !p.is_empty() {
+		let count = u16::from_le_bytes([p[2], p[3]]) as usize;
+		let end = 4 + count * CELL_BYTES;
+		out.extend_from_slice(&p[..4]);
+		out.extend_from_slice(&planes(&p[4..end]));
+		p = &p[end..];
+	}
+	out
 }
 
 /// Encode changed cells as runs. A gap of one unchanged cell is cheaper to include

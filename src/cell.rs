@@ -70,6 +70,18 @@ impl Mode {
 	pub const ALL: [Mode; 6] =
 		[Mode::HalfBlock, Mode::Quadrant, Mode::Sextant, Mode::Octant, Mode::Braille, Mode::Ascii];
 
+	/// The name used on the command line and in `include_video!`.
+	pub fn name(self) -> &'static str {
+		match self {
+			Mode::HalfBlock => "half",
+			Mode::Quadrant => "quadrant",
+			Mode::Sextant => "sextant",
+			Mode::Octant => "octant",
+			Mode::Braille => "braille",
+			Mode::Ascii => "ascii",
+		}
+	}
+
 	pub fn from_u8(value: u8) -> Option<Self> {
 		match value {
 			0 => Some(Mode::HalfBlock),
@@ -140,6 +152,17 @@ impl Mode {
 	}
 }
 
+impl std::str::FromStr for Mode {
+	type Err = String;
+
+	fn from_str(s: &str) -> Result<Self, String> {
+		Mode::ALL.into_iter().find(|m| m.name() == s).ok_or_else(|| {
+			let names: Vec<_> = Mode::ALL.iter().map(|m| m.name()).collect();
+			format!("unknown mode '{s}' (expected one of: {})", names.join(", "))
+		})
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -170,6 +193,10 @@ mod tests {
 			assert_eq!(Mode::from_u8(m as u8), Some(m));
 		}
 		assert_eq!(Mode::from_u8(99), None);
+		for m in Mode::ALL {
+			assert_eq!(m.name().parse::<Mode>(), Ok(m));
+		}
+		assert!("hexagon".parse::<Mode>().is_err());
 	}
 
 	#[test]

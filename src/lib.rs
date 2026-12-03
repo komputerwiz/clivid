@@ -30,6 +30,8 @@ pub enum Error {
 	Truncated,
 	Corrupt(&'static str),
 	PaletteTooLarge(usize),
+	/// The file needs a cargo feature of this crate that is not enabled.
+	FeatureDisabled(&'static str),
 	DimensionMismatch { expected: usize, actual: usize },
 }
 
@@ -42,6 +44,9 @@ impl fmt::Display for Error {
 			Error::Truncated => write!(f, "unexpected end of data"),
 			Error::Corrupt(what) => write!(f, "corrupt data: {what}"),
 			Error::PaletteTooLarge(n) => write!(f, "palette has {n} entries (max 256)"),
+			Error::FeatureDisabled(feature) => {
+				write!(f, "this file needs clivid's `{feature}` feature, which is not enabled")
+			}
 			Error::DimensionMismatch { expected, actual } => {
 				write!(f, "expected {expected} cells, got {actual}")
 			}

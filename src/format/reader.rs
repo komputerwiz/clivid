@@ -1,13 +1,15 @@
 use super::CELL_BYTES;
-use super::header::{HEADER_LEN, Header};
+use super::header::{FLAG_LZ4, FLAG_PLANAR, HEADER_LEN, Header, KNOWN_FLAGS};
 use crate::{Cell, Error, Result, Rgb};
+use std::borrow::Cow;
 
-/// A parsed `.cvid` file borrowing its bytes (suitable for `include_bytes!`).
-#[derive(Clone, Copy, Debug)]
+/// A parsed `.cvid` file. Uncompressed files are used in place, borrowing their bytes
+/// (suitable for `include_bytes!`); compressed files are decompressed once at parse time.
+#[derive(Clone, Debug)]
 pub struct Video<'a> {
 	header: Header,
 	palette: &'a [u8],
-	frames: &'a [u8],
+	frames: Cow<'a, [u8]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +23,7 @@ pub struct Frame<'a> {
 	/// How long to show this frame; the default delay is already applied.
 	pub delay_ms: u16,
 	pub kind: FrameKind,
+	planar: bool,
 	payload: &'a [u8],
 }
 
@@ -34,11 +37,26 @@ impl<'a> Video<'a> {
 		if bytes.len() < palette_end {
 			return Err(Error::Truncated);
 		}
-		Ok(Video {
-			header,
-			palette: &bytes[HEADER_LEN..palette_end],
-			frames: &bytes[palette_end..],
-		})
+		if header.flags & !KNOWN_FLAGS != 0 {
+			return Err(Error::Corrupt("unknown flags"));
+		}
+		let data = &bytes[palette_end..];
+		let frames = if header.flags & FLAG_LZ4 != 0 {
+			Cow::Owned(decompress(data, &header)?)
+		} else {
+			Cow::Borrowed(data)
+		};
+		Ok(Video { header, palette: &bytes[HEADER_LEN..palette_end], frames })
+	}
+
+	/// Whether the file stores its frames LZ4-compressed.
+	pub fn is_compressed(&self) -> bool {
+		self.header.flags & FLAG_LZ4 != 0
+	}
+
+	/// Size in bytes of the frame data once decompressed.
+	pub fn frame_data_len(&self) -> usize {
+		self.frames.len()
 	}
 
 	pub fn header(&self) -> &Header {
@@ -61,20 +79,22 @@ impl<'a> Video<'a> {
 		self.palette.chunks_exact(3).map(|c| Rgb::new(c[0], c[1], c[2]))
 	}
 
-	pub fn frames(&self) -> Frames<'a> {
+	pub fn frames(&self) -> Frames<'_> {
 		Frames {
-			rest: self.frames,
+			rest: &self.frames,
 			total: self.frames.len(),
+			planar: self.header.flags & FLAG_PLANAR != 0,
 			remaining: self.header.frame_count,
 			default_delay_ms: self.header.default_delay_ms,
 		}
 	}
 
 	/// Resume iteration at a position saved with [`Frames::cursor`].
-	pub fn frames_from(&self, cursor: FrameCursor) -> Frames<'a> {
+	pub fn frames_from(&self, cursor: FrameCursor) -> Frames<'_> {
 		Frames {
 			rest: &self.frames[cursor.offset.min(self.frames.len())..],
 			total: self.frames.len(),
+			planar: self.header.flags & FLAG_PLANAR != 0,
 			remaining: cursor.remaining,
 			default_delay_ms: self.header.default_delay_ms,
 		}
@@ -83,6 +103,31 @@ impl<'a> Video<'a> {
 	pub fn decoder(&self) -> Decoder {
 		Decoder::new(&self.header)
 	}
+}
+
+#[cfg(feature = "lz4")]
+fn decompress(data: &[u8], header: &Header) -> Result<Vec<u8>> {
+	let Some((len, block)) = data.split_first_chunk::<4>() else {
+		return Err(Error::Truncated);
+	};
+	let len = u32::from_le_bytes(*len) as usize;
+	// No frame can be bigger than a key frame with every cell as its own delta run
+	// (4 bytes of run header per 3-byte cell) plus the 7-byte frame header, so a
+	// larger claimed size is corrupt. This stops a tiny file requesting a huge buffer.
+	let per_frame = 7 + header.cell_count() * (CELL_BYTES + 4);
+	if len > per_frame.saturating_mul(header.frame_count as usize) {
+		return Err(Error::Corrupt("implausible uncompressed size"));
+	}
+	let out = lz4_flex::block::decompress(block, len).map_err(|_| Error::Corrupt("invalid lz4 data"))?;
+	if out.len() != len {
+		return Err(Error::Corrupt("lz4 data has the wrong length"));
+	}
+	Ok(out)
+}
+
+#[cfg(not(feature = "lz4"))]
+fn decompress(_data: &[u8], _header: &Header) -> Result<Vec<u8>> {
+	Err(Error::FeatureDisabled("lz4"))
 }
 
 /// A saved position in a video's frame list. It holds no borrow, so it can live in
@@ -96,6 +141,7 @@ pub struct FrameCursor {
 pub struct Frames<'a> {
 	rest: &'a [u8],
 	total: usize,
+	planar: bool,
 	remaining: u32,
 	default_delay_ms: u16,
 }
@@ -135,6 +181,7 @@ impl<'a> Iterator for Frames<'a> {
 			Ok(Frame {
 				delay_ms: if delay == 0 { self.default_delay_ms } else { delay },
 				kind,
+				planar: self.planar,
 				payload: &body[..len],
 			})
 		})();
@@ -187,7 +234,15 @@ impl Decoder {
 	/// should treat everything as changed rather than rely on the callback.
 	pub fn apply_with(&mut self, frame: &Frame<'_>, mut changed: impl FnMut(usize)) -> Result<()> {
 		let total = self.cells.len();
-		let read_cell = |b: &[u8]| Cell { glyph: b[0], fg: b[1], bg: b[2] };
+		// `cells` holds `count` cells, either as interleaved triples or as three planes.
+		let planar = frame.planar;
+		let read_cell = |cells: &[u8], count: usize, k: usize| {
+			if planar {
+				Cell { glyph: cells[k], fg: cells[count + k], bg: cells[2 * count + k] }
+			} else {
+				Cell { glyph: cells[3 * k], fg: cells[3 * k + 1], bg: cells[3 * k + 2] }
+			}
+		};
 
 		match frame.kind {
 			FrameKind::Key => {
@@ -197,8 +252,8 @@ impl Decoder {
 						actual: frame.payload.len() / CELL_BYTES,
 					});
 				}
-				for (i, b) in frame.payload.chunks_exact(CELL_BYTES).enumerate() {
-					let cell = read_cell(b);
+				for i in 0..total {
+					let cell = read_cell(frame.payload, total, i);
 					if self.cells[i] != cell {
 						self.cells[i] = cell;
 						changed(i);
@@ -223,8 +278,8 @@ impl Decoder {
 					if pos + count > total {
 						return Err(Error::Corrupt("delta run out of bounds"));
 					}
-					for (k, b) in p[..bytes].chunks_exact(CELL_BYTES).enumerate() {
-						let cell = read_cell(b);
+					for k in 0..count {
+						let cell = read_cell(&p[..bytes], count, k);
 						if self.cells[pos + k] != cell {
 							self.cells[pos + k] = cell;
 							changed(pos + k);

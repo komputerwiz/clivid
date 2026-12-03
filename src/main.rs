@@ -65,6 +65,9 @@ enum Command {
 		/// Times the video should play by default (0 = forever)
 		#[arg(long, default_value_t = 0)]
 		loops: u16,
+		/// Compress the frames with LZ4 (the player and any embedding app need clivid's `lz4` feature)
+		#[arg(long)]
+		lz4: bool,
 		/// How to draw each cell
 		#[arg(long, value_enum, default_value = "half")]
 		mode: ModeArg,
@@ -113,7 +116,7 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 	match cli.command {
-		Command::Encode { input, output, cols, rows, colors, keyframe_interval, loops, mode, dither, threshold, invert, fps, start, duration } => {
+		Command::Encode { input, output, cols, rows, colors, keyframe_interval, loops, lz4, mode, dither, threshold, invert, fps, start, duration } => {
 			let opts = EncodeOptions {
 				mode: mode.into(),
 				max_cols: cols,
@@ -121,6 +124,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 				colors,
 				keyframe_interval,
 				loops,
+				lz4,
 				dither,
 				threshold,
 				invert,
@@ -156,6 +160,9 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			println!("frames:    {} ({keys} key, {deltas} delta)", h.frame_count);
 			println!("duration:  {:.2}s", duration_ms as f64 / 1000.0);
 			println!("loops:     {}", if h.loop_count == 0 { "forever".to_string() } else { h.loop_count.to_string() });
+			if video.is_compressed() {
+				println!("lz4:       {} -> {} bytes of frame data", video.frame_data_len(), bytes.len());
+			}
 			println!("file size: {} bytes", bytes.len());
 			println!("terminal:  {} colour detected", ColorDepth::detect().name());
 		}

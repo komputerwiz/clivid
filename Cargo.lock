@@ -247,6 +247,7 @@ dependencies = [
  "clap",
  "crossterm",
  "image",
+ "lz4_flex",
  "ratatui",
  "ratatui-core",
 ]
@@ -792,6 +793,12 @@ checksum = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5"
 dependencies = [
  "hashbrown",
 ]
+
+[[package]]
+name = "lz4_flex"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
 
 [[package]]
 name = "mac_address"
