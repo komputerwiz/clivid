@@ -1,5 +1,7 @@
 //! Terminal cells and the glyph sets used to draw them.
 
+use crate::octants::OCTANTS;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rgb {
 	pub r: u8,
@@ -36,9 +38,13 @@ pub enum Mode {
 	Braille = 2,
 	/// 1x1, brightness ramp. Foreground colour only.
 	Ascii = 3,
+	/// 2x3 sub-pixels using U+1FB00..U+1FB3B. Two colours per cell.
+	Sextant = 4,
+	/// 2x4 sub-pixels using U+1CD00..U+1CDE5 (Unicode 16). Two colours per cell.
+	Octant = 5,
 }
 
-const ASCII_RAMP: &[u8] = b" .:-=+*#%@";
+pub(crate) const ASCII_RAMP: &[u8] = b" .:-=+*#%@";
 
 /// Quadrant glyphs indexed by mask (top-left = 1, top-right = 2, bottom-left = 4, bottom-right = 8).
 const QUADRANTS: [char; 16] = [
@@ -48,15 +54,38 @@ const QUADRANTS: [char; 16] = [
 /// Braille dot bit for each `[x][y]` position in a 2x4 cell (Unicode dot numbering).
 const BRAILLE_BITS: [[u8; 4]; 2] = [[0, 1, 2, 6], [3, 4, 5, 7]];
 
+/// Sextant glyph for a 2x3 mask (bit = row * 2 + column). The left and right halves
+/// already exist in Block Elements, so the sextant range skips them.
+fn sextant_char(mask: u8) -> char {
+	match mask & 63 {
+		0 => ' ',
+		21 => '▌',
+		42 => '▐',
+		63 => '█',
+		n => char::from_u32(0x1FB00 + n as u32 - 1 - (n > 21) as u32 - (n > 42) as u32).unwrap(),
+	}
+}
+
 impl Mode {
+	pub const ALL: [Mode; 6] =
+		[Mode::HalfBlock, Mode::Quadrant, Mode::Sextant, Mode::Octant, Mode::Braille, Mode::Ascii];
+
 	pub fn from_u8(value: u8) -> Option<Self> {
 		match value {
 			0 => Some(Mode::HalfBlock),
 			1 => Some(Mode::Quadrant),
 			2 => Some(Mode::Braille),
 			3 => Some(Mode::Ascii),
+			4 => Some(Mode::Sextant),
+			5 => Some(Mode::Octant),
 			_ => None,
 		}
+	}
+
+	/// Whether a cell can show a foreground and a background colour (the sub-pixel
+	/// modes). Braille and Ascii draw in the foreground colour over black.
+	pub fn is_two_colour(self) -> bool {
+		!matches!(self, Mode::Braille | Mode::Ascii)
 	}
 
 	/// Sub-pixel grid (width, height) in one cell.
@@ -66,6 +95,8 @@ impl Mode {
 			Mode::Quadrant => (2, 2),
 			Mode::Braille => (2, 4),
 			Mode::Ascii => (1, 1),
+			Mode::Sextant => (2, 3),
+			Mode::Octant => (2, 4),
 		}
 	}
 
@@ -73,7 +104,7 @@ impl Mode {
 	pub fn bit(self, x: u32, y: u32) -> u8 {
 		match self {
 			Mode::HalfBlock => y as u8,
-			Mode::Quadrant => (y * 2 + x) as u8,
+			Mode::Quadrant | Mode::Sextant | Mode::Octant => (y * 2 + x) as u8,
 			Mode::Braille => BRAILLE_BITS[x as usize][y as usize],
 			Mode::Ascii => 0,
 		}
@@ -86,6 +117,8 @@ impl Mode {
 			Mode::Quadrant => 16,
 			Mode::Braille => 256,
 			Mode::Ascii => ASCII_RAMP.len(),
+			Mode::Sextant => 64,
+			Mode::Octant => 256,
 		}
 	}
 
@@ -100,6 +133,8 @@ impl Mode {
 			},
 			Mode::Quadrant => QUADRANTS[(glyph & 15) as usize],
 			Mode::Braille => char::from_u32(0x2800 + glyph as u32).unwrap(),
+			Mode::Sextant => sextant_char(glyph),
+			Mode::Octant => OCTANTS[glyph as usize],
 			Mode::Ascii => ASCII_RAMP[(glyph as usize).min(ASCII_RAMP.len() - 1)] as char,
 		}
 	}
@@ -131,9 +166,53 @@ mod tests {
 
 	#[test]
 	fn mode_round_trips() {
-		for m in [Mode::HalfBlock, Mode::Quadrant, Mode::Braille, Mode::Ascii] {
+		for m in Mode::ALL {
 			assert_eq!(Mode::from_u8(m as u8), Some(m));
 		}
 		assert_eq!(Mode::from_u8(99), None);
+	}
+
+	#[test]
+	fn sextant_glyphs() {
+		assert_eq!(sextant_char(0), ' ');
+		assert_eq!(sextant_char(1), '\u{1FB00}'); // top-left only
+		assert_eq!(sextant_char(20), '\u{1FB13}');
+		assert_eq!(sextant_char(21), '▌');
+		assert_eq!(sextant_char(22), '\u{1FB14}');
+		assert_eq!(sextant_char(42), '▐');
+		assert_eq!(sextant_char(62), '\u{1FB3B}');
+		assert_eq!(sextant_char(63), '█');
+	}
+
+	#[test]
+	fn every_glyph_is_distinct() {
+		for m in Mode::ALL {
+			if m == Mode::Ascii {
+				continue;
+			}
+			let mut seen = std::collections::HashSet::new();
+			for g in 0..m.glyph_count() {
+				assert!(seen.insert(m.glyph_char(g as u8)), "{m:?} glyph {g} duplicates another");
+			}
+		}
+	}
+
+	#[test]
+	fn octants_agree_with_quadrants_and_braille_layout() {
+		let o = Mode::Octant;
+		let q = Mode::Quadrant;
+		// A quadrant mask expands to the octant cells it covers.
+		for mask in 0u8..16 {
+			let mut pattern = 0u8;
+			for (qbit, cells) in [(0, [(0, 0), (0, 1)]), (1, [(1, 0), (1, 1)]), (2, [(0, 2), (0, 3)]), (3, [(1, 2), (1, 3)])] {
+				if mask >> qbit & 1 == 1 {
+					for (x, y) in cells {
+						pattern |= 1 << o.bit(x, y);
+					}
+				}
+			}
+			assert_eq!(o.glyph_char(pattern), q.glyph_char(mask), "quadrant mask {mask}");
+		}
+		assert_eq!(o.glyph_char(0x04), '\u{1CD00}'); // OCTANT-3: middle-left cell only
 	}
 }

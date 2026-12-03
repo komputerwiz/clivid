@@ -2,6 +2,7 @@
 
 pub mod cell;
 pub mod format;
+mod octants;
 
 #[cfg(feature = "encode")]
 pub mod encode;

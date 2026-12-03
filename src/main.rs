@@ -1,5 +1,9 @@
-use clap::{Parser, Subcommand};
-use clivid::{FrameKind, Video, encode::EncodeOptions, player::term::PlayOptions};
+use clap::{Parser, Subcommand, ValueEnum};
+use clivid::{
+	FrameKind, Mode, Video,
+	encode::{Dither, EncodeOptions},
+	player::term::PlayOptions,
+};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -8,6 +12,35 @@ use std::process::ExitCode;
 struct Cli {
 	#[command(subcommand)]
 	command: Command,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ModeArg {
+	/// 1x2 per cell, every pixel exact; works everywhere (default)
+	Half,
+	/// 2x2 per cell, two colours
+	Quadrant,
+	/// 2x3 per cell, two colours; needs a font with Unicode 13 sextants
+	Sextant,
+	/// 2x4 per cell, two colours; needs a font with Unicode 16 octants
+	Octant,
+	/// 2x4 dots per cell, one colour, dithered
+	Braille,
+	/// One character per pixel, chosen by brightness
+	Ascii,
+}
+
+impl From<ModeArg> for Mode {
+	fn from(m: ModeArg) -> Mode {
+		match m {
+			ModeArg::Half => Mode::HalfBlock,
+			ModeArg::Quadrant => Mode::Quadrant,
+			ModeArg::Sextant => Mode::Sextant,
+			ModeArg::Octant => Mode::Octant,
+			ModeArg::Braille => Mode::Braille,
+			ModeArg::Ascii => Mode::Ascii,
+		}
+	}
 }
 
 #[derive(Subcommand)]
@@ -29,6 +62,18 @@ enum Command {
 		/// Frames between forced key frames
 		#[arg(long, default_value_t = 60)]
 		keyframe_interval: u32,
+		/// How to draw each cell
+		#[arg(long, value_enum, default_value = "half")]
+		mode: ModeArg,
+		/// Braille only: none, floyd-steinberg, stucki, atkinson, jjn, burkes, sierra, sierra-2, sierra-lite, fan
+		#[arg(long, default_value = "floyd-steinberg")]
+		dither: Dither,
+		/// Braille only: brightness (0-255) above which a dot is lit
+		#[arg(long, default_value_t = 127)]
+		threshold: u8,
+		/// Braille: light dark pixels instead of bright ones. Ascii: reverse the ramp
+		#[arg(long)]
+		invert: bool,
 	},
 	/// Play a .cvid file full-screen (q, Esc or Ctrl-C to quit)
 	Play {
@@ -53,13 +98,17 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 	match cli.command {
-		Command::Encode { input, output, cols, rows, colors, keyframe_interval } => {
+		Command::Encode { input, output, cols, rows, colors, keyframe_interval, mode, dither, threshold, invert } => {
 			let frames = clivid::encode::source::load(&input)?;
 			let opts = EncodeOptions {
+				mode: mode.into(),
 				max_cols: cols,
 				max_rows: rows,
 				colors,
 				keyframe_interval,
+				dither,
+				threshold,
+				invert,
 				..Default::default()
 			};
 			let bytes = clivid::encode::encode(&frames, &opts)?;

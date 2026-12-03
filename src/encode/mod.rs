@@ -1,14 +1,19 @@
 //! Convert images into `.cvid` data.
 
+mod dither;
 mod palette;
 pub mod source;
 
+pub use dither::Dither;
+
+use crate::cell::ASCII_RAMP;
 use crate::{Cell, Error, Mode, Rgb, Writer};
 use image::{RgbImage, RgbaImage, imageops::FilterType};
 use palette::{Quantizer, median_cut};
 
 #[derive(Clone, Debug)]
 pub struct EncodeOptions {
+	pub mode: Mode,
 	/// Maximum output size in terminal cells. The image keeps its aspect ratio.
 	pub max_cols: u16,
 	pub max_rows: u16,
@@ -17,55 +22,85 @@ pub struct EncodeOptions {
 	pub keyframe_interval: u32,
 	/// Delay for frames that don't carry their own.
 	pub default_delay_ms: u16,
+	/// Braille only: error diffusion used to choose which dots are lit.
+	pub dither: Dither,
+	/// Braille only: luma (0..=255) above which a dot is lit.
+	pub threshold: u8,
+	/// Braille: light dark pixels instead of bright ones. Ascii: reverse the ramp.
+	pub invert: bool,
 }
 
 impl Default for EncodeOptions {
 	fn default() -> Self {
 		Self {
+			mode: Mode::HalfBlock,
 			max_cols: 80,
 			max_rows: 24,
 			colors: 256,
 			keyframe_interval: 60,
 			default_delay_ms: 100,
+			dither: Dither::FloydSteinberg,
+			threshold: 127,
+			invert: false,
 		}
 	}
 }
 
-/// Encode one or more frames (each with a delay in ms; 0 = default) as half-block cells.
+/// Encode one or more frames (each with a delay in ms; 0 = default).
 ///
 /// All frames are scaled to the size derived from the first one.
 pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Result<Vec<u8>> {
 	let Some((first, _)) = frames.first() else {
 		return Err(Error::Corrupt("no frames to encode"));
 	};
-	let mode = Mode::HalfBlock;
-	let (px_w, px_h) = fit(first.width(), first.height(), opts, mode);
-	let cols = px_w.div_ceil(mode.pixels_per_cell().0);
-	let rows = px_h.div_ceil(mode.pixels_per_cell().1);
+	let mode = opts.mode;
+	let (ppx, ppy) = mode.pixels_per_cell();
+	let (cols, rows) = fit(first.width(), first.height(), opts);
 
-	let scaled: Vec<RgbImage> = frames.iter().map(|(img, _)| scale(img, px_w, px_h)).collect();
-	let palette = build_palette(&scaled, opts.colors.clamp(2, 256) as usize);
+	let scaled: Vec<RgbImage> = frames.iter().map(|(img, _)| scale(img, cols * ppx, rows * ppy)).collect();
+
+	// Braille and Ascii cells need a black background, so make sure black is in the palette.
+	let needs_black = !mode.is_two_colour();
+	let colors = opts.colors.clamp(2, 256) as usize;
+	let mut palette = build_palette(&scaled, colors - needs_black as usize);
+	let black = match palette.iter().position(|&c| c == Rgb::default()) {
+		Some(i) => i,
+		None if needs_black => {
+			palette.push(Rgb::default());
+			palette.len() - 1
+		}
+		None => 0,
+	} as u8;
+
 	let mut quant = Quantizer::new(&palette);
+	let mut cells_per_frame = Vec::with_capacity(scaled.len());
+	for img in &scaled {
+		cells_per_frame.push(match mode {
+			Mode::Ascii => ascii_cells(img, opts, &mut quant, black),
+			Mode::Braille => braille_cells(img, opts, &mut quant, black),
+			_ => fitted_cells(img, mode, &mut quant),
+		});
+	}
 
 	let mut writer = Writer::new(mode, cols as u16, rows as u16, palette.clone(), opts.default_delay_ms)?
 		.keyframe_interval(opts.keyframe_interval);
-	for (img, (_, delay)) in scaled.iter().zip(frames) {
-		let cells = half_block_cells(img, cols, rows, &mut quant);
-		writer.push_frame(&cells, *delay)?;
+	for (cells, (_, delay)) in cells_per_frame.iter().zip(frames) {
+		writer.push_frame(cells, *delay)?;
 	}
 	Ok(writer.finish())
 }
 
-/// Largest pixel size that fits in the cell budget while keeping the aspect ratio.
-fn fit(width: u32, height: u32, opts: &EncodeOptions, mode: Mode) -> (u32, u32) {
-	let (ppx, ppy) = mode.pixels_per_cell();
-	let max_w = opts.max_cols.max(1) as f64 * ppx as f64;
-	let max_h = opts.max_rows.max(1) as f64 * ppy as f64;
-	// Cells are about twice as tall as wide, so sub-pixels are square in half-block mode.
-	let scale = (max_w / width as f64).min(max_h / height as f64);
-	let w = ((width as f64 * scale).round() as u32).clamp(1, max_w as u32);
-	let h = ((height as f64 * scale).round() as u32).clamp(1, max_h as u32);
-	(w, h)
+/// Largest size in cells that fits the budget while keeping the aspect ratio.
+///
+/// A terminal cell is about twice as tall as it is wide, so an image of
+/// `width x height` pixels covers `s * width` columns and `s * height / 2` rows.
+fn fit(width: u32, height: u32, opts: &EncodeOptions) -> (u32, u32) {
+	let max_cols = opts.max_cols.max(1) as f64;
+	let max_rows = opts.max_rows.max(1) as f64;
+	let s = (max_cols / width as f64).min(max_rows * 2.0 / height as f64);
+	let cols = ((width as f64 * s).round() as u32).clamp(1, max_cols as u32);
+	let rows = ((height as f64 * s / 2.0).round() as u32).clamp(1, max_rows as u32);
+	(cols, rows)
 }
 
 /// Resize and flatten transparency onto black.
@@ -95,26 +130,133 @@ fn build_palette(images: &[RgbImage], colors: usize) -> Vec<Rgb> {
 	median_cut(&mut samples, colors)
 }
 
-fn half_block_cells(img: &RgbImage, cols: u32, rows: u32, quant: &mut Quantizer) -> Vec<Cell> {
+fn luma(c: [u8; 3]) -> f32 {
+	0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+	a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn to_u8(c: [f32; 3]) -> [u8; 3] {
+	c.map(|v| v.round().clamp(0.0, 255.0) as u8)
+}
+
+/// Sub-pixel modes: for each cell choose the glyph (which sub-pixels use the foreground)
+/// and the two colours that minimise squared colour error.
+///
+/// The highest sub-pixel is never in the foreground set: swapping foreground and
+/// background gives the same picture, so this halves the search.
+fn fitted_cells(img: &RgbImage, mode: Mode, quant: &mut Quantizer) -> Vec<Cell> {
+	let (ppx, ppy) = mode.pixels_per_cell();
+	let n = (ppx * ppy) as usize;
+	let (cols, rows) = (img.width() / ppx, img.height() / ppy);
+	let candidates = 1usize << (n - 1);
+
 	let mut cells = Vec::with_capacity((cols * rows) as usize);
+	let mut px = [[0f32; 3]; 8];
+	let mut sums = [[0f32; 3]; 128]; // sums[m] = total colour of the sub-pixels in mask m
+
 	for row in 0..rows {
 		for col in 0..cols {
-			let top = quant.index(img.get_pixel(col, row * 2).0);
-			// An odd pixel height leaves the last bottom row empty; repeat the top pixel.
-			let bottom = if row * 2 + 1 < img.height() {
-				quant.index(img.get_pixel(col, row * 2 + 1).0)
+			let mut total = [0f32; 3];
+			for y in 0..ppy {
+				for x in 0..ppx {
+					let c = img.get_pixel(col * ppx + x, row * ppy + y).0.map(|v| v as f32);
+					px[mode.bit(x, y) as usize] = c;
+					for k in 0..3 {
+						total[k] += c[k];
+					}
+				}
+			}
+
+			let n_f = n as f32;
+			let mut best = (dot(total, total) / n_f, 0usize); // (score, mask); mask 0 = one colour
+			for m in 1..candidates {
+				let low = m.trailing_zeros() as usize;
+				let prev = sums[m & (m - 1)];
+				sums[m] = [prev[0] + px[low][0], prev[1] + px[low][1], prev[2] + px[low][2]];
+
+				let k = m.count_ones() as f32;
+				let fg = sums[m];
+				let bg = [total[0] - fg[0], total[1] - fg[1], total[2] - fg[2]];
+				// Squared error = sum|c|^2 - sum over groups of |group sum|^2 / group size,
+				// so maximising this score minimises the error.
+				let score = dot(fg, fg) / k + dot(bg, bg) / (n_f - k);
+				if score > best.0 + 1e-3 {
+					best = (score, m);
+				}
+			}
+
+			let (_, mask) = best;
+			let cell = if mask == 0 {
+				let i = quant.index(to_u8(total.map(|v| v / n_f)));
+				Cell { glyph: 0, fg: i, bg: i }
 			} else {
-				top
+				let k = mask.count_ones() as f32;
+				let fg = quant.index(to_u8(sums[mask].map(|v| v / k)));
+				let bg_sum = [total[0] - sums[mask][0], total[1] - sums[mask][1], total[2] - sums[mask][2]];
+				let bg = quant.index(to_u8(bg_sum.map(|v| v / (n_f - k))));
+				if fg == bg {
+					Cell { glyph: 0, fg, bg }
+				} else {
+					Cell { glyph: mask as u8, fg, bg }
+				}
 			};
-			cells.push(if top == bottom {
-				Cell { glyph: 0, fg: top, bg: top }
-			} else {
-				// glyph bit 0 is the top half, drawn in the foreground colour.
-				Cell { glyph: 1, fg: top, bg: bottom }
-			});
+			cells.push(cell);
 		}
 	}
 	cells
+}
+
+/// Braille: dither the luma plane to dots, colour each cell by the mean of its lit pixels.
+fn braille_cells(img: &RgbImage, opts: &EncodeOptions, quant: &mut Quantizer, black: u8) -> Vec<Cell> {
+	let mode = Mode::Braille;
+	let (w, h) = (img.width() as usize, img.height() as usize);
+	let mut plane: Vec<f32> = img
+		.pixels()
+		.map(|p| {
+			let l = luma(p.0);
+			if opts.invert { 255.0 - l } else { l }
+		})
+		.collect();
+	let lit = dither::dither(&mut plane, w, h, opts.threshold as f32, opts.dither);
+
+	let (cols, rows) = (img.width() / 2, img.height() / 4);
+	let mut cells = Vec::with_capacity((cols * rows) as usize);
+	for row in 0..rows {
+		for col in 0..cols {
+			let (mut mask, mut count, mut sum) = (0u8, 0f32, [0f32; 3]);
+			for y in 0..4 {
+				for x in 0..2 {
+					let (px, py) = ((col * 2 + x) as usize, (row * 4 + y) as usize);
+					if lit[py * w + px] {
+						mask |= 1 << mode.bit(x, y);
+						count += 1.0;
+						let c = img.get_pixel(px as u32, py as u32).0;
+						for k in 0..3 {
+							sum[k] += c[k] as f32;
+						}
+					}
+				}
+			}
+			let fg = if count > 0.0 { quant.index(to_u8(sum.map(|v| v / count))) } else { black };
+			cells.push(Cell { glyph: mask, fg, bg: black });
+		}
+	}
+	cells
+}
+
+/// Ascii: one character per pixel, chosen by brightness and drawn in the pixel's colour.
+fn ascii_cells(img: &RgbImage, opts: &EncodeOptions, quant: &mut Quantizer, black: u8) -> Vec<Cell> {
+	let top = (ASCII_RAMP.len() - 1) as f32;
+	img.pixels()
+		.map(|p| {
+			let level = (luma(p.0) / 255.0 * top).round() as u8;
+			let glyph = if opts.invert { top as u8 - level } else { level };
+			Cell { glyph, fg: quant.index(p.0), bg: black }
+		})
+		.collect()
 }
 
 #[cfg(test)]
@@ -122,23 +264,121 @@ mod tests {
 	use super::*;
 	use crate::Video;
 
+	fn opts(mode: Mode, cols: u16, rows: u16) -> EncodeOptions {
+		EncodeOptions { mode, max_cols: cols, max_rows: rows, ..Default::default() }
+	}
+
+	fn decode_first(bytes: &[u8]) -> (Video<'_>, crate::format::Decoder) {
+		let video = Video::parse(bytes).unwrap();
+		let mut dec = video.decoder();
+		dec.apply(&video.frames().next().unwrap().unwrap()).unwrap();
+		(video, dec)
+	}
+
+	const WHITE: Rgb = Rgb::new(255, 255, 255);
+	const BLACK: Rgb = Rgb::new(0, 0, 0);
+
 	#[test]
 	fn encodes_two_tone_image() {
 		// Left half red, right half blue, 4x4 pixels -> 4 cols x 2 rows.
 		let img = RgbaImage::from_fn(4, 4, |x, _| {
 			if x < 2 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) }
 		});
-		let opts = EncodeOptions { max_cols: 4, max_rows: 2, ..Default::default() };
-		let bytes = encode(&[(img, 0)], &opts).unwrap();
+		let bytes = encode(&[(img, 0)], &opts(Mode::HalfBlock, 4, 2)).unwrap();
 
-		let video = Video::parse(&bytes).unwrap();
+		let (video, dec) = decode_first(&bytes);
 		assert_eq!((video.header().cols, video.header().rows), (4, 2));
-		let mut dec = video.decoder();
-		dec.apply(&video.frames().next().unwrap().unwrap()).unwrap();
-		let left = dec.cell(0, 0);
-		let right = dec.cell(3, 0);
-		assert_eq!(video.color(left.fg), Rgb::new(255, 0, 0));
-		assert_eq!(video.color(right.fg), Rgb::new(0, 0, 255));
+		assert_eq!(video.color(dec.cell(0, 0).fg), Rgb::new(255, 0, 0));
+		assert_eq!(video.color(dec.cell(3, 0).fg), Rgb::new(0, 0, 255));
+	}
+
+	#[test]
+	fn sub_pixel_modes_recover_a_pattern() {
+		// One cell whose sub-pixels 0 and 2 (in the mode's bit order) are white on black.
+		for mode in [Mode::HalfBlock, Mode::Quadrant, Mode::Sextant, Mode::Octant] {
+			let pattern = 0b0101u8 & (mode.glyph_count() - 1) as u8;
+			let (ppx, ppy) = mode.pixels_per_cell();
+			let img = RgbaImage::from_fn(ppx, ppy, |x, y| {
+				if pattern >> mode.bit(x, y) & 1 == 1 {
+					image::Rgba([255, 255, 255, 255])
+				} else {
+					image::Rgba([0, 0, 0, 255])
+				}
+			});
+			let bytes = encode(&[(img, 0)], &opts(mode, 1, 1)).unwrap();
+			let (video, dec) = decode_first(&bytes);
+			assert_eq!((video.header().cols, video.header().rows), (1, 1), "{mode:?}");
+			let cell = dec.cell(0, 0);
+			assert_eq!(cell.glyph, pattern, "{mode:?}");
+			assert_eq!(video.color(cell.fg), WHITE, "{mode:?}");
+			assert_eq!(video.color(cell.bg), BLACK, "{mode:?}");
+		}
+	}
+
+	#[test]
+	fn sub_pixel_fit_picks_better_of_two_splits() {
+		// Three dark pixels and one bright pixel in a quadrant cell: the lone bright pixel
+		// should become the foreground, not be averaged away.
+		let img = RgbaImage::from_fn(2, 2, |x, y| {
+			if (x, y) == (1, 1) { image::Rgba([200, 200, 0, 255]) } else { image::Rgba([10, 10, 10, 255]) }
+		});
+		let bytes = encode(&[(img, 0)], &opts(Mode::Quadrant, 1, 1)).unwrap();
+		let (video, dec) = decode_first(&bytes);
+		let cell = dec.cell(0, 0);
+		// The bottom-right pixel is the highest bit, so it ends up in the background.
+		assert_eq!(cell.glyph, 0b0111);
+		assert_eq!(video.color(cell.fg), Rgb::new(10, 10, 10));
+		assert_eq!(video.color(cell.bg), Rgb::new(200, 200, 0));
+	}
+
+	#[test]
+	fn braille_lights_bright_pixels() {
+		// 2x4 pixels: left column white, right column black.
+		let img = RgbaImage::from_fn(2, 4, |x, _| {
+			if x == 0 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) }
+		});
+		let mut o = opts(Mode::Braille, 1, 1);
+		o.dither = Dither::None;
+		let bytes = encode(&[(img.clone(), 0)], &o).unwrap();
+		let (video, dec) = decode_first(&bytes);
+		let cell = dec.cell(0, 0);
+		assert_eq!(Mode::Braille.glyph_char(cell.glyph), '⡇'); // dots 1, 2, 3, 7
+		assert_eq!(video.color(cell.fg), WHITE);
+		assert_eq!(video.color(cell.bg), BLACK);
+
+		o.invert = true;
+		let bytes = encode(&[(img, 0)], &o).unwrap();
+		let (_, dec) = decode_first(&bytes);
+		assert_eq!(Mode::Braille.glyph_char(dec.cell(0, 0).glyph), '⢸'); // dots 4, 5, 6, 8
+	}
+
+	#[test]
+	fn ascii_maps_brightness_to_ramp() {
+		let img = RgbaImage::from_fn(2, 1, |x, _| {
+			if x == 0 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([255, 255, 255, 255]) }
+		});
+		let bytes = encode(&[(img, 0)], &opts(Mode::Ascii, 2, 1)).unwrap();
+		let (_, dec) = decode_first(&bytes);
+		assert_eq!(Mode::Ascii.glyph_char(dec.cell(0, 0).glyph), ' ');
+		assert_eq!(Mode::Ascii.glyph_char(dec.cell(1, 0).glyph), '@');
+	}
+
+	#[test]
+	fn every_mode_produces_a_valid_video() {
+		let img = RgbaImage::from_fn(64, 48, |x, y| image::Rgba([(x * 4) as u8, (y * 5) as u8, 128, 255]));
+		for mode in Mode::ALL {
+			let bytes = encode(&[(img.clone(), 0), (img.clone(), 0)], &opts(mode, 20, 8)).unwrap();
+			let video = Video::parse(&bytes).unwrap();
+			assert_eq!(video.header().mode, mode);
+			let mut dec = video.decoder();
+			for frame in video.frames() {
+				dec.apply(&frame.unwrap()).unwrap();
+			}
+			for cell in dec.cells() {
+				assert!((cell.glyph as usize) < mode.glyph_count(), "{mode:?}");
+				assert!((cell.fg as usize) < video.palette_len() && (cell.bg as usize) < video.palette_len());
+			}
+		}
 	}
 
 	#[test]
@@ -170,8 +410,7 @@ mod tests {
 			assert!((*got as i64 - want as i64).abs() <= 10, "{got} vs {want}");
 		}
 
-		let opts = EncodeOptions { max_cols: 16, max_rows: 8, ..Default::default() };
-		let bytes = encode(&frames, &opts).unwrap();
+		let bytes = encode(&frames, &opts(Mode::HalfBlock, 16, 8)).unwrap();
 		let video = Video::parse(&bytes).unwrap();
 		assert_eq!(video.header().frame_count, 3);
 		let decoded: Vec<_> = video.frames().collect::<Result<_, _>>().unwrap();
@@ -182,10 +421,12 @@ mod tests {
 
 	#[test]
 	fn fit_keeps_aspect_ratio() {
-		let opts = EncodeOptions { max_cols: 80, max_rows: 24, ..Default::default() };
-		// 160x90 into 80x48 sub-pixels: width-limited.
-		assert_eq!(fit(160, 90, &opts, Mode::HalfBlock), (80, 45));
-		// Tall image is height-limited.
-		assert_eq!(fit(10, 100, &opts, Mode::HalfBlock), (5, 48));
+		let o = opts(Mode::HalfBlock, 80, 24);
+		// 160x90 is width-limited: 80 columns, 90 * 0.5 / 2 = 22.5 rows.
+		assert_eq!(fit(160, 90, &o), (80, 23));
+		// A tall image is height-limited.
+		assert_eq!(fit(10, 100, &o), (5, 24));
+		// The cell budget is never exceeded or collapsed to zero.
+		assert_eq!(fit(1000, 1, &o), (80, 1));
 	}
 }
