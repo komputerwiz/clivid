@@ -281,8 +281,6 @@ cargo test --no-default-features
 
 The video tests run real `ffmpeg` and skip themselves when it is missing. Everything is also tested with and without the `lz4` feature.
 
-`tools/gen_octants.py` regenerates `src/octants.rs`, the 256-entry octant glyph table, from the Unicode character database. It needs a Python whose `unicodedata` is Unicode 16 or newer.
-
 The sample animation in `examples/assets/egg.cvid` is a generated test pattern; the commands that made it are in `examples/ratatui_egg.rs`.
 
 ## License
