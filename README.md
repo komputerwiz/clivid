@@ -121,7 +121,7 @@ Depend on clivid with only the features you need. With no features at all it has
 
 ```toml
 [dependencies]
-clivid = { path = "../clivid", features = ["ratatui"] }
+clivid = { version = "0.1", features = ["ratatui"] }
 ```
 
 ### ratatui
@@ -181,8 +181,8 @@ The `clivid-macros` crate converts a source file while your crate compiles, so y
 
 ```toml
 [dependencies]
-clivid = { path = "../clivid", features = ["ratatui"] }
-clivid-macros = { path = "../clivid/clivid-macros" }
+clivid = { version = "0.1", features = ["ratatui"] }
+clivid-macros = "0.1"
 ```
 
 ```rust,ignore

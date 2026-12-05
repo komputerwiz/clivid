@@ -8,7 +8,7 @@ readme = "README.md"
 keywords = ["video", "terminal", "tui", "ascii-art", "ratatui"]
 categories = ["multimedia::video", "command-line-interface"]
 rust-version = "1.89"
-exclude = ["/CLAUDE.md", "/TODO.md", "/.github", "/.editorconfig"]
+exclude = ["/CLAUDE.md", "/TODO.md", "/.github", "/.editorconfig", "/.gitignore", "/rustfmt.toml"]
 repository = "https://github.com/komputerwiz/clivid"
 
 [package.metadata.docs.rs]
