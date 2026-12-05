@@ -1,30 +1,15 @@
 //! Needs the `ffmpeg` executable; tests are skipped (with a note) when it is missing.
 #![cfg(feature = "encode")]
 
+mod common;
+
 use clivid::encode::{EncodeOptions, Encoder, encode, source};
 use clivid::{Mode, Video};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
-fn have_ffmpeg() -> bool {
-	Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
-}
-
-/// A 1-second, 10 fps, 160x90 color test pattern.
+/// A 1-second video.
 fn make_video(name: &str) -> Option<PathBuf> {
-	if !have_ffmpeg() {
-		eprintln!("skipping: ffmpeg not found");
-		return None;
-	}
-	let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-	let status = Command::new("ffmpeg")
-		.args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=160x90:rate=10"])
-		.args(["-pix_fmt", "yuv420p"])
-		.arg(&path)
-		.status()
-		.unwrap();
-	assert!(status.success());
-	Some(path)
+	common::make_test_video(name, 1)
 }
 
 fn opts(mode: Mode) -> EncodeOptions {

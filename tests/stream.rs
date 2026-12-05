@@ -3,27 +3,13 @@
 //! Needs `ffmpeg`; skipped, with a note, when it is missing.
 #![cfg(feature = "cli")]
 
+mod common;
+
 use clivid::Video;
 use clivid::encode::{EncodeOptions, encode, source};
-use std::path::{Path, PathBuf};
+use common::make_test_video as make_video;
+use std::path::Path;
 use std::process::{Command, Stdio};
-
-fn make_video(name: &str, seconds: u32) -> Option<PathBuf> {
-	let have = Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
-	if !have {
-		eprintln!("skipping: ffmpeg not found");
-		return None;
-	}
-	let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-	let status = Command::new("ffmpeg")
-		.args(["-v", "error", "-y", "-f", "lavfi", "-i", &format!("testsrc2=duration={seconds}:size=160x90:rate=10")])
-		.args(["-pix_fmt", "yuv420p"])
-		.arg(&path)
-		.status()
-		.unwrap();
-	assert!(status.success());
-	Some(path)
-}
 
 fn run_cli(input: &Path, output: &Path, extra: &[&str]) {
 	let status = Command::new(env!("CARGO_BIN_EXE_clivid"))

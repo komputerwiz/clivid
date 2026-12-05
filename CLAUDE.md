@@ -7,7 +7,7 @@ The intended first consumer is an easter egg in a separate ratatui project. That
 ## Commands
 
 ```sh
-cargo test --workspace --all-features   # full suite (about 69 tests)
+cargo test --workspace --all-features   # full suite
 cargo fmt --all --check                 # formatting; run `cargo fmt --all` to fix
 cargo clippy --workspace --all-features --all-targets -- -D warnings
 cargo test --no-default-features        # core without optional dependencies
@@ -28,12 +28,13 @@ src/
 	color.rs          ColorDepth detection, Paint, Painter (cell -> char + colors)
 	playback.rs       Playback: toolkit-independent timing, looping, pause, range, speed, seek
 	format/           .cvid container: header, zero-copy reader/Decoder, Writer
-	encode/           [encode] sources (image, GIF, ffmpeg), fit, palette, dither, cell building
+	encode/           [encode] Encoder, sources (image, GIF, streaming ffmpeg), fit, palette, dither, cell building
 	player/term.rs    [term] crossterm player (full-screen or inline), driven by Playback
 	ratatui.rs        [ratatui] VideoWidget over ratatui-core
 	main.rs           [cli] clap front end
 clivid-macros/      include_video! proc-macro (workspace member, depends on clivid)
-tests/              integration tests (roundtrip, playback, lz4, video, golden, player)
+tests/              integration tests (roundtrip, edit, playback, lz4, video, stream, golden, player)
+tests/common/       helpers shared by the tests that need ffmpeg (not a test target)
 tests/golden/       committed .cvid files that must keep parsing to known cells
 examples/           ratatui_egg.rs and its embedded sample asset
 ```
@@ -67,7 +68,7 @@ examples/           ratatui_egg.rs and its embedded sample asset
 ## Testing notes
 
 - `tests/golden.rs` parses the files in `tests/golden/` and also checks that `Writer` still reproduces them byte for byte. A failure there means the format or the writer changed. If that was intended, regenerate with `cargo test --test golden --all-features -- --ignored regenerate` and treat it as a format change (see "Changing the format"). `long-skip-plain.cvid` is 216 KB because it needs a grid over 65535 cells.
-- The video tests in `tests/video.rs` run real `ffmpeg` and skip themselves when it is missing. `ffmpeg` is installed on the usual development machine.
+- The video tests in `tests/video.rs` and `tests/stream.rs` run real `ffmpeg` and skip themselves when it is missing; they make their input with `tests/common`. `ffmpeg` is installed on the usual development machine.
 - `tests/player.rs` (feature `cli`) drives `clivid play` through a pty made by util-linux `script` and checks the exit, the `q` and space keys, `--inline` and the too-small message from the escape sequences. It skips itself when `script` is not util-linux's. Its timing checks are deliberately loose, and it writes its test video once per process because the tests run in parallel.
 - For anything else about the player, drive it through a pty by hand and inspect the escape sequences, for example:
 	`(sleep 1; printf q) | script -q out.txt sh -c "stty rows 40 cols 100; exec target/debug/clivid play file.cvid --loops 1"`
