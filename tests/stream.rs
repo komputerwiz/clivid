@@ -96,7 +96,13 @@ fn a_terminal_shows_progress_and_then_the_summary() {
 		input.display(),
 		output.display()
 	);
-	let result = Command::new("script").args(["-qec", &command, "/dev/null"]).stdin(Stdio::null()).output().unwrap();
+	let result = Command::new("script")
+		.args(["-qec", &command, "/dev/null"])
+		// indicatif draws nothing for an unset or `dumb` TERM, which is what CI has.
+		.env("TERM", "xterm")
+		.stdin(Stdio::null())
+		.output()
+		.unwrap();
 	assert!(result.status.success());
 	let text = String::from_utf8_lossy(&result.stdout);
 	assert!(text.contains("reading"), "{text:?}");
