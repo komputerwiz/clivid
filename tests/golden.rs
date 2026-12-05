@@ -222,3 +222,21 @@ fn regenerate() {
 	#[cfg(feature = "lz4")]
 	std::fs::write(dir().join(long_name(true)), write_long_skip(true)).unwrap();
 }
+
+/// Two promises the format description makes about what a reader does with extras.
+#[test]
+fn readers_ignore_trailing_bytes_and_reject_unknown_flags() {
+	let mut bytes = write_scene(Mode::HalfBlock, false);
+	let want = scene(Mode::HalfBlock);
+	bytes.extend_from_slice(b"trailing garbage");
+	let video = Video::parse(&bytes).unwrap();
+	let mut decoder = video.decoder();
+	for frame in video.frames() {
+		decoder.apply(&frame.unwrap()).unwrap();
+	}
+	assert_eq!(decoder.cells(), want.last().unwrap().as_slice());
+
+	let mut flagged = write_scene(Mode::HalfBlock, false);
+	flagged[20] |= 0x80;
+	assert!(Video::parse(&flagged).is_err());
+}

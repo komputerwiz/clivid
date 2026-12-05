@@ -241,6 +241,7 @@ All integers are little endian.
 Header (21 bytes)
 	magic "CVID", version u8 (1), mode u8, cols u16, rows u16, frame_count u32,
 	default_delay_ms u16, loop_count u16 (0 = forever), palette_len u16, flags u8
+	mode: 0 half, 1 quadrant, 2 braille, 3 ascii, 4 sextant, 5 octant
 	flags: bit 0 = frame data is LZ4 compressed, bit 1 = cells are stored as planes
 Palette
 	palette_len x (r, g, b), at most 256 entries
@@ -249,15 +250,27 @@ Frame data
 	frames, each:
 		delay_ms u16 (0 = use default), kind u8 (0 key, 1 delta), payload_len u32, payload
 Key frame payload
-	cols * rows cells
+	cols * rows cells, row by row
 Delta frame payload
 	repeated: skip u16, count u16, then count cells
 Cell
 	glyph u8, fg u8, bg u8 (palette indices)
-	with bit 1 set, each run of cells is stored as all glyphs, then all fg, then all bg
+	with bit 1 set, each key frame and each run of cells is stored as all glyphs, then all fg, then all bg
 ```
 
-`glyph` is a bitmask of the sub-pixels drawn in the foreground color, in the bit order given by `Mode::bit`. For `ascii` it is an index into the brightness ramp. The first frame is always a key frame, and the writer inserts another every `--keyframe-interval` frames and whenever a delta would be larger than a key frame. Writers set bit 1 together with bit 0, because planes compress much better than interleaved cells.
+- `glyph` is a bitmask of the sub-pixels drawn in the foreground color, in the bit order given by `Mode::bit`. For `ascii` it is an index into the ramp ` .:-=+*#%@`, clamped to the last entry. A palette index past the end of the palette is black.
+- A delay of 0 means `default_delay_ms`; players treat anything under 1 ms as 1 ms.
+- A run's `skip` counts unchanged cells since the end of the previous run (or the start of the grid). Runs only move forward and stay inside the grid. A run with `count` 0 only skips, which is how a gap longer than 65535 cells is covered; readers must accept it.
+- The first frame is always a key frame. The writer inserts another every `--keyframe-interval` frames and whenever a delta would be larger than a key frame. Bytes after the last frame are ignored.
+- Writers set bit 1 together with bit 0, because planes compress much better than interleaved cells. A reader handles each flag on its own.
+
+### Compatibility
+
+A new release reads every file an earlier release wrote; the files in `tests/golden/` check this. Changes to the format are made by adding something, never by changing what a file means:
+
+- An optional feature gets a new header flag. Readers reject flags they do not know, so a flag is only set when the file needs it, and an older reader fails with an error instead of misreading.
+- A new render mode takes the next mode value. Older readers reject such a file with `UnknownMode`.
+- The version byte (1 now) changes only for a layout that older readers cannot skip over, and the reader for the old version stays.
 
 ## Limitations
 
