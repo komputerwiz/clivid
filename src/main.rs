@@ -8,6 +8,7 @@ use clivid::{
 	},
 	player::term::PlayOptions,
 };
+use indicatif::{ProgressBar, ProgressDrawTarget, ProgressFinish, ProgressStyle};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::str::FromStr;
@@ -290,7 +291,9 @@ fn run_encode(args: EncodeArgs) -> Result<(), Box<dyn std::error::Error>> {
 	video_opts.start = start;
 	video_opts.duration = duration;
 	let (bytes, frames) = if source::is_image(&input)? {
+		let spin = spinner("{spinner} decoding [{elapsed}]");
 		let frames = source::load_auto(&input, &opts, &video_opts)?;
+		spin.set_style(style("{spinner} encoding [{elapsed}]"));
 		(clivid::encode::encode(&frames, &opts)?, frames.len())
 	} else {
 		encode_video(&input, &opts, &video_opts)?
@@ -346,21 +349,61 @@ fn encode_video(
 	opts: &EncodeOptions,
 	video_opts: &VideoOptions,
 ) -> Result<(Vec<u8>, usize), Box<dyn std::error::Error>> {
+	// The first pass only counts frames, unless --duration says roughly how many to expect.
+	let expected = video_opts.duration.map(|d| (d * video_opts.fps).ceil() as u64);
+	let reading = match expected {
+		Some(total) => ProgressBar::with_draw_target(Some(total), ProgressDrawTarget::stderr())
+			.with_style(style("reading [{bar:30}] {pos}/{len} frames ({msg} of video) [{elapsed}]")),
+		None => spinner("{spinner} reading {pos} frames ({msg} of video) [{elapsed}]"),
+	}
+	.with_finish(ProgressFinish::AndClear)
+	.with_message("0:00");
 	let mut sample = Thinned::new(PALETTE_FRAMES);
 	for frame in source::stream_video(input, opts, video_opts)? {
 		sample.push(frame?.0);
+		reading.inc(1);
+		reading.set_message(clock(reading.position() as f64 / video_opts.fps));
 	}
+	let total = reading.position();
+	drop(reading);
+
 	let samples = sample.kept;
 	let (width, height) = (samples[0].width(), samples[0].height());
+	let choosing = spinner("{spinner} choosing a palette [{elapsed}]");
 	let mut encoder = Encoder::new(width, height, samples, opts)?;
+	drop(choosing);
 
+	let encoding = ProgressBar::with_draw_target(Some(total), ProgressDrawTarget::stderr())
+		.with_style(style("encoding [{bar:30}] {pos}/{len} frames {percent}% [{elapsed}, about {eta} left]"))
+		.with_finish(ProgressFinish::AndClear);
 	let mut frames = 0;
 	for frame in source::stream_video(input, opts, video_opts)? {
 		let (img, delay) = frame?;
 		encoder.push(&img, delay)?;
 		frames += 1;
+		encoding.inc(1);
 	}
 	Ok((encoder.finish(), frames))
+}
+
+/// A progress bar template, which is a constant of ours and so cannot be invalid.
+fn style(template: &str) -> ProgressStyle {
+	ProgressStyle::with_template(template).expect("progress template is valid")
+}
+
+/// A spinner on stderr that clears itself when dropped. indicatif draws nothing at all unless
+/// stderr is a terminal, so a pipe or a log file sees no progress output.
+fn spinner(template: &str) -> ProgressBar {
+	let spin =
+		ProgressBar::with_draw_target(None, ProgressDrawTarget::stderr()).with_style(style(template)).with_finish(ProgressFinish::AndClear);
+	spin.enable_steady_tick(Duration::from_millis(100));
+	spin
+}
+
+/// Seconds as `m:ss`.
+fn clock(seconds: f64) -> String {
+	let s = seconds as u64;
+	format!("{}:{:02}", s / 60, s % 60)
 }
 
 fn run_play(args: PlayArgs) -> Result<(), Box<dyn std::error::Error>> {

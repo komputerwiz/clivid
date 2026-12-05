@@ -57,3 +57,50 @@ fn a_video_longer_than_the_palette_sample_encodes_every_frame() {
 	}
 	assert_eq!(total_ms, 30_000);
 }
+
+#[test]
+fn piped_stderr_carries_no_progress_output() {
+	let Some(input) = make_video("stream-quiet.mp4", 5) else { return };
+	let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stream-quiet.cvid");
+	let result = Command::new(env!("CARGO_BIN_EXE_clivid"))
+		.arg("encode")
+		.arg(&input)
+		.arg("-o")
+		.arg(&output)
+		.args(["--cols", "40", "--rows", "12"])
+		.output()
+		.unwrap();
+	assert!(result.status.success());
+	// Only the two summary lines: no carriage returns or escape sequences from a progress bar.
+	let stderr = String::from_utf8(result.stderr).unwrap();
+	assert!(!stderr.contains('\r') && !stderr.contains('\x1b'), "{stderr:?}");
+	assert_eq!(stderr.lines().count(), 2, "{stderr:?}");
+}
+
+#[test]
+fn a_terminal_shows_progress_and_then_the_summary() {
+	// A pty from util-linux `script` stands in for a terminal, which turns the progress on.
+	let have_script = Command::new("script")
+		.arg("--version")
+		.output()
+		.is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).contains("util-linux"));
+	if !have_script {
+		eprintln!("skipping: needs `script` from util-linux");
+		return;
+	}
+	let Some(input) = make_video("stream-tty.mp4", 20) else { return };
+	let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stream-tty.cvid");
+	let command = format!(
+		"stty rows 24 cols 100; exec '{}' encode '{}' -o '{}' --cols 40 --rows 12",
+		env!("CARGO_BIN_EXE_clivid"),
+		input.display(),
+		output.display()
+	);
+	let result = Command::new("script").args(["-qec", &command, "/dev/null"]).stdin(Stdio::null()).output().unwrap();
+	assert!(result.status.success());
+	let text = String::from_utf8_lossy(&result.stdout);
+	assert!(text.contains("reading"), "{text:?}");
+	assert!(text.contains("encoding"), "{text:?}");
+	assert!(text.contains("wrote "), "{text:?}");
+	assert!(text.contains("read 200 frames"), "{text:?}");
+}

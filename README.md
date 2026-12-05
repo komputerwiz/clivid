@@ -238,7 +238,7 @@ In mono mode each sub-pixel is thresholded on brightness and drawn lit or unlit,
 | `ratatui` | `VideoWidget` | `ratatui-core` |
 | `lz4` | Reading and writing LZ4-compressed files | `lz4_flex` (pure Rust) |
 | `encode` | `clivid::encode`: image, GIF and video to `.cvid`. Implies `lz4` | `image` |
-| `cli` | The `clivid` executable. Implies `encode` and `term` | `clap` |
+| `cli` | The `clivid` executable. Implies `encode` and `term` | `clap`, `indicatif` |
 
 Compression helps most on flat or smooth content and least on noisy footage. Measured on 70x22-cell encodes, compared with the uncompressed file:
 
@@ -293,7 +293,7 @@ A new release reads every file an earlier release wrote; the files in `tests/gol
 
 clivid follows semantic versioning. Before 1.0, a breaking change raises the minor number (0.1 to 0.2). The public API is everything `pub` in the library, the CLI's options and exit codes, the cargo feature names and the file format; the format has its own rules (see [Compatibility](#compatibility)).
 
-- **Minimum Rust version.** 1.89, set by what the newest dependencies need and checked in CI. Raising it is a breaking change before 1.0 and a minor release after.
+- **Minimum Rust version.** 1.89, set by what the newest dependencies need and checked in CI. The library features come first: the `cli` feature is an application, so it may require a newer toolchain than the library does. Raising it is a breaking change before 1.0 and a minor release after.
 - **`ratatui-core`.** `VideoWidget` has `ratatui-core` types in its signature, so clivid's `ratatui` feature follows one `ratatui-core` major version at a time (0.1 today, shared with `ratatui` 0.30). Moving to a new `ratatui-core` major version is a breaking change for clivid: a minor release before 1.0 and a major one after. A project on another ratatui version can build its own adapter from `Playback` and `Painter`.
 - **Both crates move together.** `clivid-macros` is released with the same version number as `clivid`.
 

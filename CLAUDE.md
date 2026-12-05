@@ -31,7 +31,7 @@ src/
 	encode/           [encode] Encoder, sources (image, GIF, streaming ffmpeg), fit, palette, dither, cell building
 	player/term.rs    [term] crossterm player (full-screen or inline), driven by Playback
 	ratatui.rs        [ratatui] VideoWidget over ratatui-core
-	main.rs           [cli] clap front end
+	main.rs           [cli] clap front end, indicatif progress for encode
 clivid-macros/      include_video! proc-macro (workspace member, depends on clivid)
 tests/              integration tests (roundtrip, edit, playback, lz4, video, stream, golden, player)
 tests/common/       helpers shared by the tests that need ffmpeg (not a test target)
@@ -50,7 +50,7 @@ examples/           ratatui_egg.rs and its embedded sample asset
 - **Changing the format.** Update the doc comment in `src/format/mod.rs` (the authoritative description, including the compatibility policy), the section in `README.md`, and keep reading older files working. The golden files in `tests/golden/` must still parse; regenerating them is a format break. New header flags must be added to `KNOWN_FLAGS`, since the reader rejects unknown ones, and are only set when a file needs them. The version byte stays 1 until a layout change that old readers cannot skip. A new `Mode` takes the next value and makes older readers fail with `UnknownMode`.
 - **Long skips in delta runs.** A run's skip is a `u16`, so `encode_delta` covers a longer gap of unchanged cells with empty runs (`skip = 65535, count = 0`). Readers must keep accepting zero-count runs.
 - **Playback catch-up.** `Playback::tick` caps catch-up at 500 ms for endless loops only; counted loops still run to completion however large `dt` is. `frame_delay` clamps delays to at least 1 ms.
-- **Minimum Rust version.** `rust-version` is 1.89, set by what the newest dependencies require (ratatui 0.30, `image` 0.25.10, `uuid`). Avoid features stabilized later. CI builds on 1.89 to enforce this. Lowering it means pinning older dependency versions.
+- **Minimum Rust version.** `rust-version` is 1.89, set by what the newest dependencies require (ratatui 0.30, `image` 0.25.10, `uuid`). Avoid features stabilized later. CI builds on 1.89 to enforce this. That promise is for the library features; `cli` is an application and may outgrow it (then make the 1.89 job build the library features only, since `rust-version` is per package). Lowering it means pinning older dependency versions.
 - **`Decoder::apply_with` reports only cells whose value changed.** The grid starts as default cells, so consumers must treat the first frame as fully dirty (the player does this explicitly).
 - **ratatui versions.** `VideoWidget` implements `StatefulWidget` from `ratatui-core` 0.1, which is what `ratatui` 0.30 uses. A host on another ratatui version needs its own adapter built from `Playback` and `Painter`.
 - **Proc-macro crate cycle.** `clivid-macros` depends on `clivid`, so it cannot be re-exported from `clivid`. Its option parsing and encoding live in plain functions (`apply_settings`, `build`) so they can be unit tested without the `proc_macro` API; only token parsing touches it.
