@@ -13,7 +13,7 @@ Nothing has been published or tagged yet, and the API has not met a real consume
 
 ## 2. Freeze the file format
 
-- [ ] Commit golden `.cvid` files under `tests/`: one per mode, with and without LZ4 (planar and interleaved), including key frames, deltas, a skip longer than 65535 cells and a delay of 0. Tests must keep parsing them to known cells.
+- [x] Commit golden `.cvid` files under `tests/`: one per mode, with and without LZ4 (planar and interleaved), including key frames, deltas, a skip longer than 65535 cells and a delay of 0. Tests must keep parsing them to known cells.
 - [ ] Make sure the format description in `src/format/mod.rs` and the README is complete and agrees with the reader. Decide how the version byte and the header flags will be used from here on.
 - [ ] Decide whether any further render mode is planned. A new `Mode` makes older readers fail with `UnknownMode`, so add it before 1.0 if it is going to happen.
 

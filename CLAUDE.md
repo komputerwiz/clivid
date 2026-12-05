@@ -33,7 +33,8 @@ src/
 	ratatui.rs        [ratatui] VideoWidget over ratatui-core
 	main.rs           [cli] clap front end
 clivid-macros/      include_video! proc-macro (workspace member, depends on clivid)
-tests/              integration tests (roundtrip, playback, lz4, video)
+tests/              integration tests (roundtrip, playback, lz4, video, golden)
+tests/golden/       committed .cvid files that must keep parsing to known cells
 examples/           ratatui_egg.rs and its embedded sample asset
 ```
 
@@ -64,6 +65,7 @@ examples/           ratatui_egg.rs and its embedded sample asset
 
 ## Testing notes
 
+- `tests/golden.rs` parses the files in `tests/golden/` and also checks that `Writer` still reproduces them byte for byte. A failure there means the format or the writer changed. If that was intended, regenerate with `cargo test --test golden --all-features -- --ignored regenerate` and treat it as a format change (see "Changing the format"). `long-skip-plain.cvid` is 216 KB because it needs a grid over 65535 cells.
 - The video tests in `tests/video.rs` run real `ffmpeg` and skip themselves when it is missing. `ffmpeg` is installed on the usual development machine.
 - The player cannot be tested interactively. To check it, drive it through a pty and inspect the escape sequences, for example:
 	`(sleep 1; printf q) | script -q out.txt sh -c "stty rows 40 cols 100; exec target/debug/clivid play file.cvid --loops 1"`
