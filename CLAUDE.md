@@ -33,7 +33,7 @@ src/
 	ratatui.rs        [ratatui] VideoWidget over ratatui-core
 	main.rs           [cli] clap front end
 clivid-macros/      include_video! proc-macro (workspace member, depends on clivid)
-tests/              integration tests (roundtrip, playback, lz4, video, golden)
+tests/              integration tests (roundtrip, playback, lz4, video, golden, player)
 tests/golden/       committed .cvid files that must keep parsing to known cells
 examples/           ratatui_egg.rs and its embedded sample asset
 ```
@@ -67,7 +67,8 @@ examples/           ratatui_egg.rs and its embedded sample asset
 
 - `tests/golden.rs` parses the files in `tests/golden/` and also checks that `Writer` still reproduces them byte for byte. A failure there means the format or the writer changed. If that was intended, regenerate with `cargo test --test golden --all-features -- --ignored regenerate` and treat it as a format change (see "Changing the format"). `long-skip-plain.cvid` is 216 KB because it needs a grid over 65535 cells.
 - The video tests in `tests/video.rs` run real `ffmpeg` and skip themselves when it is missing. `ffmpeg` is installed on the usual development machine.
-- The player cannot be tested interactively. To check it, drive it through a pty and inspect the escape sequences, for example:
+- `tests/player.rs` (feature `cli`) drives `clivid play` through a pty made by util-linux `script` and checks the exit, the `q` and space keys, `--inline` and the too-small message from the escape sequences. It skips itself when `script` is not util-linux's. Its timing checks are deliberately loose, and it writes its test video once per process because the tests run in parallel.
+- For anything else about the player, drive it through a pty by hand and inspect the escape sequences, for example:
 	`(sleep 1; printf q) | script -q out.txt sh -c "stty rows 40 cols 100; exec target/debug/clivid play file.cvid --loops 1"`
 	A pty with no size set reports 0x0, which triggers the "terminal too small" path, so always run `stty rows R cols C` first.
 - The README's Rust snippets are compiled as doc tests (`ReadmeDoctests` in `src/lib.rs`, with the `encode` feature). Fragments that need a terminal or a file next to the code are marked `rust,ignore`; keep any new snippet compilable instead when it can be, and use `text` for fences that are not Rust. The ratatui example in `src/ratatui.rs` runs on `TestBackend`.
@@ -77,14 +78,15 @@ examples/           ratatui_egg.rs and its embedded sample asset
 
 - The project is dual licensed MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`; `license` in both `Cargo.toml` files). Source files carry no license headers. Only add dependencies whose licenses are compatible with that (MIT, Apache-2.0, BSD, ISC, Unicode; not GPL or LGPL).
 - Tabs for indentation in every file, including Markdown code blocks (YAML is the exception, since it forbids tabs). No emojis.
-- `.editorconfig` is the source of truth for formatting, and `rustfmt.toml` mirrors it; keep the two in step.- CI (`.github/workflows/ci.yml`) runs fmt, clippy with warnings denied, the tests with all and no features, each feature alone, and a 1.89 build (pull requests only). It runs on pushes to `master` and on pull requests, and cancels superseded runs. Run the same commands before committing.
+- `.editorconfig` is the source of truth for formatting, and `rustfmt.toml` mirrors it; keep the two in step.
+- CI (`.github/workflows/ci.yml`) runs fmt, clippy with warnings denied, the tests with all and no features, each feature alone, and a 1.89 build (pull requests only), and `cargo semver-checks` against the last crates.io release (skipped until the first release exists). It runs on pushes to `master` and on pull requests, and cancels superseded runs. Run the same commands before committing.
 - Commit at the end of each milestone, with a message explaining what changed and why. Do not leave finished work uncommitted.
 - Report test failures and skipped steps plainly. When a test fails, check whether the test or the code is wrong before changing either.
 - Prefer measuring to assuming for size and speed claims; the README compression table came from real encodes.
 
 ## Versioning
 
-This is a public library and command line tool, so changes to what users can see need more care than they would in a private crate. Nothing has been published or tagged yet; both manifests say 0.1.0. There are two separate version numbers: the crate version (semver) and the `.cvid` format version byte.
+This is a public library and command line tool, so changes to what users can see need more care than they would in a private crate. Release 0.1.1 is prepared in the history but not yet published or tagged; both manifests say 0.1.1. There are two separate version numbers: the crate version (semver) and the `.cvid` format version byte.
 
 - **What counts as public.** Everything `pub` in the library, the CLI's options, defaults and exit codes, the cargo feature names, and the file format. A change to any of them is a breaking change unless it only adds something.
 - **Option structs.** `EncodeOptions`, `PlaybackOptions`, `PlayOptions`, `WriteOptions`, `VideoOptions`, `Header`, `Clip` and `ClipFrame` are `#[non_exhaustive]`, so adding a field is not breaking. Outside the crate they cannot be built with a struct literal (not even with `..Default::default()`); use `Default` plus the setters (made by the `setters!` macro in `lib.rs`), `Clip::new` and `ClipFrame::new`, or assign the public fields. A new field needs a setter and a default that keeps the old behavior.
@@ -93,7 +95,7 @@ This is a public library and command line tool, so changes to what users can see
 - **Dependencies in the public API.** `VideoWidget` uses `ratatui-core` types, and that coupling is accepted: moving to a new `ratatui-core` major version is a breaking change for us (a minor release before 1.0, a major one after). Raising `rust-version` (1.89, written down in the README under "Versioning") is also treated as breaking before 1.0 and as a minor release after.
 - **Both crates move together.** `clivid-macros` depends on `clivid` by version. Release them in the same step with matching numbers.
 - **Releases are deliberate.** Do not change a version number in a feature commit. Cut a release in its own commit, tag it `vX.Y.Z`, and keep `CHANGELOG.md` up to date: breaking changes first, new entries under "Unreleased" in the commit that makes them, renamed to the version in the release commit. Before 1.0, a breaking change bumps the minor number (0.1 to 0.2); do not hide one in a patch release.
-- **Checking.** Once there is a first release, run `cargo semver-checks` against the last published version before each release, and add it to CI.
+- **Checking.** Once there is a first release, `cargo semver-checks` runs in CI against the last published version; run it locally before each release too.
 
 ### Criteria for 1.0.0
 

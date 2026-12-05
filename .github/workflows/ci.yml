@@ -44,3 +44,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.89
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace --all-features
+
+  # Public API changes against the last version on crates.io. Nothing is published yet, so
+  # until the first release exists there is nothing to compare with and the check is skipped;
+  # the guard can be dropped once clivid is on crates.io.
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is clivid published?
+        id: published
+        run: |
+          if curl -sf -A "clivid-ci" https://crates.io/api/v1/crates/clivid > /dev/null; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "clivid is not on crates.io yet; skipping the semver check"
+          fi
+      - uses: obi1kenobi/cargo-semver-checks-action@v2
+        if: steps.published.outputs.yes == 'true'
+        with:
+          package: clivid
+          feature-group: all-features
