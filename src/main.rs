@@ -461,9 +461,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			println!("duration:  {:.2}s", duration_ms as f64 / 1000.0);
 			println!("loops:     {}", if h.loop_count == 0 { "forever".to_string() } else { h.loop_count.to_string() });
 			if video.is_compressed() {
-				// Everything after the 21-byte header and the palette is the LZ4 data.
-				let packed = bytes.len() - 21 - video.palette_len() * 3;
-				println!("lz4:       {} -> {packed} bytes of frame data", video.frame_data_len());
+				println!("lz4:       {} -> {} bytes of frame data", video.frame_data_len(), video.stored_frame_data_len());
 			}
 			println!("file size: {} bytes", bytes.len());
 			println!("terminal:  {} color detected", ColorDepth::detect().name());

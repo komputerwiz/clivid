@@ -1,5 +1,5 @@
 use super::CELL_BYTES;
-use super::header::{FLAG_LZ4, FLAG_PLANAR, Header};
+use super::header::{FLAG_LZ4, FLAG_PLANAR, HEADER_LEN, Header};
 use crate::{Cell, Error, Mode, Result, Rgb};
 
 /// Builds a `.cvid` file in memory. Frames after the first are stored as deltas
@@ -115,7 +115,7 @@ impl Writer {
 		#[cfg(not(feature = "lz4"))]
 		let _ = (lz4, FLAG_LZ4, &mut header);
 
-		let mut out = Vec::with_capacity(21 + palette.len() * 3 + frames.len());
+		let mut out = Vec::with_capacity(HEADER_LEN + palette.len() * 3 + frames.len());
 		header.write(palette.len() as u16, &mut out);
 		for c in &palette {
 			out.extend_from_slice(&[c.r, c.g, c.b]);

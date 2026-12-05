@@ -1,5 +1,5 @@
 use super::CELL_BYTES;
-use super::header::{FLAG_LZ4, FLAG_PLANAR, HEADER_LEN, Header, KNOWN_FLAGS};
+use super::header::{FLAG_LZ4, FLAG_PLANAR, FRAME_HEADER_LEN, HEADER_LEN, Header, KNOWN_FLAGS};
 use crate::{Cell, Error, Result, Rgb};
 use std::borrow::Cow;
 
@@ -10,6 +10,8 @@ pub struct Video<'a> {
 	header: Header,
 	palette: &'a [u8],
 	frames: Cow<'a, [u8]>,
+	/// Bytes the frame data takes in the file.
+	stored_len: usize,
 }
 
 /// Whether a frame stands alone or changes the one before it.
@@ -50,12 +52,19 @@ impl<'a> Video<'a> {
 		}
 		let data = &bytes[palette_end..];
 		let frames = if header.flags & FLAG_LZ4 != 0 { Cow::Owned(decompress(data, &header)?) } else { Cow::Borrowed(data) };
-		Ok(Video { header, palette: &bytes[HEADER_LEN..palette_end], frames })
+		Ok(Video { header, palette: &bytes[HEADER_LEN..palette_end], frames, stored_len: data.len() })
 	}
 
 	/// Whether the file stores its frames LZ4-compressed.
 	pub fn is_compressed(&self) -> bool {
 		self.header.flags & FLAG_LZ4 != 0
+	}
+
+	/// Size in bytes of the frame data as the file stores it. For a compressed file that is the
+	/// length prefix and the LZ4 block; see [`frame_data_len`](Self::frame_data_len) for the
+	/// size after decompressing.
+	pub fn stored_frame_data_len(&self) -> usize {
+		self.stored_len
 	}
 
 	/// Size in bytes of the frame data once decompressed.
@@ -123,9 +132,9 @@ fn decompress(data: &[u8], header: &Header) -> Result<Vec<u8>> {
 	};
 	let len = u32::from_le_bytes(*len) as usize;
 	// No frame can be bigger than a key frame with every cell as its own delta run
-	// (4 bytes of run header per 3-byte cell) plus the 7-byte frame header, so a
+	// (4 bytes of run header per 3-byte cell) plus the frame header, so a
 	// larger claimed size is corrupt. This stops a tiny file requesting a huge buffer.
-	let per_frame = 7 + header.cell_count() * (CELL_BYTES + 4);
+	let per_frame = FRAME_HEADER_LEN + header.cell_count() * (CELL_BYTES + 4);
 	if len > per_frame.saturating_mul(header.frame_count as usize) {
 		return Err(Error::Corrupt("implausible uncompressed size"));
 	}
@@ -175,17 +184,17 @@ impl<'a> Iterator for Frames<'a> {
 		self.remaining -= 1;
 
 		let item = (|| {
-			if self.rest.len() < 7 {
+			if self.rest.len() < FRAME_HEADER_LEN {
 				return Err(Error::Truncated);
 			}
-			let delay = u16::from_le_bytes([self.rest[0], self.rest[1]]);
-			let kind = match self.rest[2] {
+			let (head, body) = self.rest.split_at(FRAME_HEADER_LEN);
+			let delay = u16::from_le_bytes([head[0], head[1]]);
+			let kind = match head[2] {
 				0 => FrameKind::Key,
 				1 => FrameKind::Delta,
 				_ => return Err(Error::Corrupt("unknown frame kind")),
 			};
-			let len = u32::from_le_bytes([self.rest[3], self.rest[4], self.rest[5], self.rest[6]]) as usize;
-			let body = &self.rest[7..];
+			let len = u32::from_le_bytes([head[3], head[4], head[5], head[6]]) as usize;
 			if body.len() < len {
 				return Err(Error::Truncated);
 			}

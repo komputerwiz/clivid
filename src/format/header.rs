@@ -3,6 +3,8 @@ use crate::{Error, Mode, Result};
 pub(crate) const MAGIC: &[u8; 4] = b"CVID";
 pub(crate) const VERSION: u8 = 1;
 pub(crate) const HEADER_LEN: usize = 21;
+/// Each frame starts with `delay_ms` u16, `kind` u8 and `payload_len` u32.
+pub(crate) const FRAME_HEADER_LEN: usize = 7;
 
 /// The frame data is `u32` uncompressed length (little endian) followed by one LZ4 block.
 pub(crate) const FLAG_LZ4: u8 = 1;

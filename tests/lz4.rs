@@ -45,6 +45,10 @@ fn compressed_files_decode_to_the_same_cells() {
 	assert!(!a.is_compressed() && b.is_compressed());
 	assert_eq!(b.header().frame_count, 30);
 	assert!(b.frame_data_len() > 0);
+	// What the file stores is everything after the 21-byte header and the 8-color palette.
+	assert_eq!(a.stored_frame_data_len(), a.frame_data_len());
+	assert_eq!(b.stored_frame_data_len(), packed.len() - 21 - 8 * 3);
+	assert!(b.stored_frame_data_len() < b.frame_data_len());
 
 	let (mut da, mut db) = (a.decoder(), b.decoder());
 	for (i, (fa, fb)) in a.frames().zip(b.frames()).enumerate() {
