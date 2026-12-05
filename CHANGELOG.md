@@ -4,6 +4,14 @@ All notable changes are listed here, breaking changes first. Before 1.0 a breaki
 
 ## Unreleased
 
+### Added
+
+- `encode::Encoder` encodes frames one at a time, choosing the palette from sample frames first. `source::stream_video` and `source::VideoFrames` give a video's frames as `ffmpeg` produces them, and `source::is_image` tells images from video. `encode::encode` and `load_auto` keep their signatures.
+
+### Changed
+
+- `clivid encode` on a video reads it twice and no longer holds its frames in memory: 12000 frames of octant 120x40 took 156 MiB instead of 2914 MiB. The palette of a video longer than 256 frames is chosen from a spread of 256 of its frames. Videos of up to 256 frames, images and GIFs produce the same bytes as before.
+
 ## 0.1.1 - 2026-12-05
 
 The first published release (0.1.0 was never published). There are no earlier releases to break.

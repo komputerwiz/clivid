@@ -10,6 +10,7 @@ use crate::cell::ASCII_RAMP;
 use crate::{Cell, Clip, Error, Mode, Rgb, Writer};
 use image::{RgbImage, RgbaImage, imageops::FilterType};
 use palette::{Quantizer, median_cut};
+use std::borrow::Borrow;
 
 /// Settings for [`encode`]. Build one with [`Default`] and the setter methods.
 #[derive(Clone, Debug)]
@@ -76,34 +77,119 @@ impl Default for EncodeOptions {
 
 /// Encode one or more frames (each with a delay in ms; 0 = default).
 ///
-/// All frames are scaled to the size derived from the first one.
+/// All frames are scaled to the size derived from the first one. This holds every frame in
+/// memory; for a long video build an [`Encoder`] and push the frames one at a time.
 pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Result<Vec<u8>> {
 	let Some((first, _)) = frames.first() else {
 		return Err(Error::NoFrames);
 	};
-	let mode = opts.mode;
-	let (ppx, ppy) = mode.pixels_per_cell();
+	// Every frame is in memory anyway, so scale each once and use it for both the palette and
+	// the cells, instead of scaling twice as `Encoder::new` followed by `push` would.
 	let (cols, rows) = fit(first.width(), first.height(), opts);
-
+	let (ppx, ppy) = opts.mode.pixels_per_cell();
 	let scaled: Vec<RgbImage> = frames.iter().map(|(img, _)| scale(img, cols * ppx, rows * ppy)).collect();
-
-	// Braille and Ascii cells need a black background, so make sure black is in the palette.
-	let needs_black = !mode.is_two_color();
-	let colors = opts.colors.clamp(2, 256) as usize;
-	let mut palette = build_palette(&scaled, colors - needs_black as usize);
-	let black = black_index(&mut palette, needs_black);
-
-	let mut quant = Quantizer::new(&palette);
-	let cells_per_frame: Vec<Vec<Cell>> = scaled.iter().map(|img| image_cells(img, mode, opts, &mut quant, black)).collect();
-
-	let mut writer = Writer::new(mode, cols as u16, rows as u16, palette.clone(), opts.default_delay_ms)?
-		.keyframe_interval(opts.keyframe_interval)
-		.loop_count(opts.loops)
-		.lz4(opts.lz4);
-	for (cells, (_, delay)) in cells_per_frame.iter().zip(frames) {
-		writer.push_frame(cells, *delay)?;
+	let mut encoder = Encoder::start(cols, rows, scaled.iter(), opts)?;
+	for (img, (_, delay)) in scaled.iter().zip(frames) {
+		encoder.push_scaled(img, *delay)?;
 	}
-	Ok(writer.finish())
+	Ok(encoder.finish())
+}
+
+/// Encodes frames one at a time, so a long video never has to be in memory all at once.
+///
+/// The palette is shared by every frame and is written at the start of the file, so it has to
+/// be chosen before the first frame is encoded. [`Encoder::new`] builds it from sample frames:
+/// all of them for a short clip, or an even spread for a long one. Frames pushed later are
+/// quantized to that palette, so colors that no sample had are matched to the nearest one.
+///
+/// ```
+/// use clivid::encode::{EncodeOptions, Encoder};
+/// use image::RgbaImage;
+///
+/// # fn main() -> clivid::Result<()> {
+/// let frames: Vec<RgbaImage> = (0..3u8).map(|i| RgbaImage::from_pixel(40, 20, image::Rgba([i * 80, 40, 200, 255]))).collect();
+/// let opts = EncodeOptions::default().max_cols(20).max_rows(5);
+///
+/// let mut encoder = Encoder::new(40, 20, frames.iter(), &opts)?;
+/// for frame in &frames {
+///     encoder.push(frame, 100)?;
+/// }
+/// let bytes = encoder.finish();
+/// assert_eq!(clivid::Video::parse(&bytes)?.header().frame_count, 3);
+/// # Ok(())
+/// # }
+/// ```
+pub struct Encoder {
+	opts: EncodeOptions,
+	/// Pixel size every frame is scaled to.
+	width: u32,
+	height: u32,
+	quant: Quantizer<'static>,
+	black: u8,
+	writer: Writer,
+}
+
+impl Encoder {
+	/// Start a file. The cell size is the largest that fits `opts` for a source of
+	/// `width` x `height` pixels, and every frame pushed later is scaled to it.
+	///
+	/// The palette is built from `samples`, which are scaled the same way as pushed frames. They
+	/// can be owned images or references, and there must be at least one
+	/// ([`Error::NoFrames`] otherwise).
+	pub fn new<I>(width: u32, height: u32, samples: I, opts: &EncodeOptions) -> crate::Result<Encoder>
+	where
+		I: IntoIterator,
+		I::IntoIter: ExactSizeIterator,
+		I::Item: Borrow<RgbaImage>,
+	{
+		let samples = samples.into_iter();
+		let (cols, rows) = fit(width, height, opts);
+		let (ppx, ppy) = opts.mode.pixels_per_cell();
+		Self::start(cols, rows, samples.map(|img| scale(img.borrow(), cols * ppx, rows * ppy)), opts)
+	}
+
+	/// Start a file of `cols` x `rows` cells with a palette built from `scaled`, images that
+	/// are already at the pixel size of the cell grid.
+	fn start<I>(cols: u32, rows: u32, scaled: I, opts: &EncodeOptions) -> crate::Result<Encoder>
+	where
+		I: ExactSizeIterator,
+		I::Item: Borrow<RgbImage>,
+	{
+		if scaled.len() == 0 {
+			return Err(Error::NoFrames);
+		}
+		let mode = opts.mode;
+		let (ppx, ppy) = mode.pixels_per_cell();
+		let (width, height) = (cols * ppx, rows * ppy);
+
+		// Braille and Ascii cells need a black background, so make sure black is in the palette.
+		let needs_black = !mode.is_two_color();
+		let colors = opts.colors.clamp(2, 256) as usize;
+		let mut palette = build_palette(scaled, (width * height) as usize, colors - needs_black as usize);
+		let black = black_index(&mut palette, needs_black);
+
+		let writer = Writer::new(mode, cols as u16, rows as u16, palette.clone(), opts.default_delay_ms)?
+			.keyframe_interval(opts.keyframe_interval)
+			.loop_count(opts.loops)
+			.lz4(opts.lz4);
+		Ok(Encoder { opts: opts.clone(), width, height, quant: Quantizer::new(palette), black, writer })
+	}
+
+	/// Encode one more frame, shown for `delay_ms` (0 = the default delay).
+	pub fn push(&mut self, frame: &RgbaImage, delay_ms: u16) -> crate::Result<()> {
+		self.push_scaled(&scale(frame, self.width, self.height), delay_ms)
+	}
+
+	/// Encode a frame that is already at the pixel size of the cell grid.
+	fn push_scaled(&mut self, img: &RgbImage, delay_ms: u16) -> crate::Result<()> {
+		let cells = image_cells(img, self.opts.mode, &self.opts, &mut self.quant, self.black);
+		self.writer.push_frame(&cells, delay_ms)
+	}
+
+	/// Finish the file and return its bytes.
+	pub fn finish(self) -> Vec<u8> {
+		self.writer.finish()
+	}
 }
 
 /// Index of black in the palette, adding it when a mode that needs a black background
@@ -119,7 +205,7 @@ fn black_index(palette: &mut Vec<Rgb>, needs_black: bool) -> u8 {
 		palette.push(Rgb::default());
 		return (palette.len() - 1) as u8;
 	}
-	Quantizer::new(palette).index([0, 0, 0])
+	Quantizer::new(&palette[..]).index([0, 0, 0])
 }
 
 /// Turn one scaled image into cells for the mode.
@@ -215,11 +301,29 @@ fn scale(img: &RgbaImage, width: u32, height: u32) -> RgbImage {
 	})
 }
 
-fn build_palette(images: &[RgbImage], colors: usize) -> Vec<Rgb> {
+/// Choose `colors` colors for images that are produced one at a time. `pixels` is the pixel
+/// count of each image and `images.len()` how many there are, which fixes how sparsely to sample
+/// (at most about 2^18 pixels are kept) without holding the images.
+fn build_palette<I>(images: I, pixels: usize, colors: usize) -> Vec<Rgb>
+where
+	I: ExactSizeIterator,
+	I::Item: Borrow<RgbImage>,
+{
 	const MAX_SAMPLES: usize = 1 << 18;
-	let total: usize = images.iter().map(|i| (i.width() * i.height()) as usize).sum();
+	let total = images.len() * pixels;
 	let stride = total.div_ceil(MAX_SAMPLES).max(1);
-	let mut samples: Vec<[u8; 3]> = images.iter().flat_map(|i| i.pixels()).step_by(stride).map(|p| p.0).collect();
+	let mut samples: Vec<[u8; 3]> = Vec::with_capacity(total.min(MAX_SAMPLES) + 1);
+	// Take every `stride`th pixel of the images laid end to end.
+	let (mut base, mut next) = (0usize, 0usize);
+	for img in images {
+		let raw = img.borrow().as_raw();
+		while next < base + pixels {
+			let at = (next - base) * 3;
+			samples.push([raw[at], raw[at + 1], raw[at + 2]]);
+			next += stride;
+		}
+		base += pixels;
+	}
 	median_cut(&mut samples, colors)
 }
 
@@ -366,6 +470,63 @@ mod tests {
 
 	const WHITE: Rgb = Rgb::new(255, 255, 255);
 	const BLACK: Rgb = Rgb::new(0, 0, 0);
+
+	/// Frames with a moving gradient, in colors that change from frame to frame.
+	fn gradient_frames(count: u8) -> Vec<(RgbaImage, u16)> {
+		(0..count)
+			.map(|n| {
+				(
+					RgbaImage::from_fn(24, 16, |x, y| {
+						image::Rgba([(x * 8 + n as u32 * 10).min(255) as u8, (y * 14) as u8, 255 - n * 30, 255])
+					}),
+					40 + n as u16,
+				)
+			})
+			.collect()
+	}
+
+	#[test]
+	fn an_encoder_fed_every_frame_matches_encode() {
+		let frames = gradient_frames(5);
+		for mode in Mode::ALL {
+			for lz4 in [false, true] {
+				let o = opts(mode, 12, 4).lz4(lz4);
+				let mut encoder = Encoder::new(24, 16, frames.iter().map(|(img, _)| img), &o).unwrap();
+				for (img, delay) in &frames {
+					encoder.push(img, *delay).unwrap();
+				}
+				assert_eq!(encoder.finish(), encode(&frames, &o).unwrap(), "{} lz4={lz4}", mode.name());
+			}
+		}
+	}
+
+	#[test]
+	fn an_encoder_takes_owned_samples_and_a_subset_of_the_frames() {
+		let frames = gradient_frames(6);
+		let o = opts(Mode::Quadrant, 12, 4).colors(16);
+		// Samples from the first and last frame only; every frame is still encoded.
+		let samples = vec![frames[0].0.clone(), frames[5].0.clone()];
+		let mut encoder = Encoder::new(24, 16, samples, &o).unwrap();
+		for (img, delay) in &frames {
+			encoder.push(img, *delay).unwrap();
+		}
+		let bytes = encoder.finish();
+		let video = Video::parse(&bytes).unwrap();
+		assert_eq!(video.header().frame_count, 6);
+		assert!(video.palette_len() <= 16);
+		let delays: Vec<u16> = video.frames().map(|f| f.unwrap().delay_ms).collect();
+		assert_eq!(delays, [40, 41, 42, 43, 44, 45]);
+		let mut dec = video.decoder();
+		for frame in video.frames() {
+			dec.apply(&frame.unwrap()).unwrap();
+		}
+	}
+
+	#[test]
+	fn an_encoder_needs_at_least_one_sample() {
+		let none: Vec<RgbaImage> = Vec::new();
+		assert!(matches!(Encoder::new(4, 4, none, &opts(Mode::HalfBlock, 4, 2)), Err(Error::NoFrames)));
+	}
 
 	#[test]
 	fn encodes_two_tone_image() {

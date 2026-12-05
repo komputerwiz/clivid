@@ -1,6 +1,7 @@
 //! Median-cut palette generation and nearest-color lookup.
 
 use crate::Rgb;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// Build a palette of at most `n` colors from `pixels` (which is reordered).
@@ -67,13 +68,14 @@ const MAX_CACHED: usize = 1 << 18;
 
 /// Maps colors to their nearest palette entry, caching results.
 pub struct Quantizer<'a> {
-	palette: &'a [Rgb],
+	palette: Cow<'a, [Rgb]>,
 	cache: HashMap<[u8; 3], u8>,
 }
 
 impl<'a> Quantizer<'a> {
-	pub fn new(palette: &'a [Rgb]) -> Self {
-		Self { palette, cache: HashMap::new() }
+	/// Borrows a slice or takes a `Vec`, so a quantizer can live inside a longer-lived value.
+	pub fn new(palette: impl Into<Cow<'a, [Rgb]>>) -> Self {
+		Self { palette: palette.into(), cache: HashMap::new() }
 	}
 
 	pub fn index(&mut self, color: [u8; 3]) -> u8 {

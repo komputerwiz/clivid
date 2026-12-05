@@ -3,7 +3,7 @@ use clivid::{
 	Clip, ColorDepth, FrameKind, Mode, PlaybackOptions, Video,
 	edit::WriteOptions,
 	encode::{
-		Dither, EncodeOptions,
+		Dither, EncodeOptions, Encoder,
 		source::{self, VideoOptions},
 	},
 	player::term::PlayOptions,
@@ -235,6 +235,68 @@ fn main() -> ExitCode {
 	}
 }
 
+/// Frames kept to choose the palette of a video. Clips this short use every frame.
+const PALETTE_FRAMES: usize = 256;
+
+/// Keeps an even spread of at most `limit` of the frames pushed into it, however many there
+/// are: when it fills up it drops every other frame it holds and keeps only every second
+/// frame from then on. Nothing is dropped from a stream of up to `limit` frames.
+struct Thinned<T> {
+	limit: usize,
+	/// Of the frames seen, one in `stride` is kept.
+	stride: usize,
+	seen: usize,
+	kept: Vec<T>,
+}
+
+impl<T> Thinned<T> {
+	fn new(limit: usize) -> Self {
+		Thinned { limit: limit.max(2), stride: 1, seen: 0, kept: Vec::new() }
+	}
+
+	fn push(&mut self, item: T) {
+		if self.seen.is_multiple_of(self.stride) {
+			self.kept.push(item);
+			if self.kept.len() > self.limit {
+				let mut position = 0;
+				self.kept.retain(|_| {
+					position += 1;
+					position % 2 == 1
+				});
+				self.stride *= 2;
+			}
+		}
+		self.seen += 1;
+	}
+}
+
+/// Encode a video without holding its frames. A first pass through `ffmpeg` collects a spread
+/// of frames to choose the palette from; a second pass encodes each frame as it arrives. That
+/// decodes the video twice, but memory stays at the size of the output plus about
+/// `PALETTE_FRAMES` frames. The output is the same as encoding all the frames at once for a
+/// video of up to `PALETTE_FRAMES` frames; for a longer one the palette comes from the spread.
+fn encode_video(
+	input: &std::path::Path,
+	opts: &EncodeOptions,
+	video_opts: &VideoOptions,
+) -> Result<(Vec<u8>, usize), Box<dyn std::error::Error>> {
+	let mut sample = Thinned::new(PALETTE_FRAMES);
+	for frame in source::stream_video(input, opts, video_opts)? {
+		sample.push(frame?.0);
+	}
+	let samples = sample.kept;
+	let (width, height) = (samples[0].width(), samples[0].height());
+	let mut encoder = Encoder::new(width, height, samples, opts)?;
+
+	let mut frames = 0;
+	for frame in source::stream_video(input, opts, video_opts)? {
+		let (img, delay) = frame?;
+		encoder.push(&img, delay)?;
+		frames += 1;
+	}
+	Ok((encoder.finish(), frames))
+}
+
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 	match cli.command {
 		Command::Encode {
@@ -269,9 +331,13 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			let mut video_opts = VideoOptions::default().fps(fps);
 			video_opts.start = start;
 			video_opts.duration = duration;
-			let frames = source::load_auto(&input, &opts, &video_opts)?;
-			eprintln!("read {} frame{}", frames.len(), if frames.len() == 1 { "" } else { "s" });
-			let bytes = clivid::encode::encode(&frames, &opts)?;
+			let (bytes, frames) = if source::is_image(&input)? {
+				let frames = source::load_auto(&input, &opts, &video_opts)?;
+				(clivid::encode::encode(&frames, &opts)?, frames.len())
+			} else {
+				encode_video(&input, &opts, &video_opts)?
+			};
+			eprintln!("read {frames} frame{}", if frames == 1 { "" } else { "s" });
 			std::fs::write(&output, &bytes)?;
 			eprintln!("wrote {} ({} bytes)", output.display(), bytes.len());
 		}
@@ -404,4 +470,39 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 		}
 	}
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn kept(limit: usize, count: usize) -> Vec<usize> {
+		let mut thinned = Thinned::new(limit);
+		for i in 0..count {
+			thinned.push(i);
+		}
+		thinned.kept
+	}
+
+	#[test]
+	fn a_short_stream_is_kept_whole() {
+		assert_eq!(kept(8, 8), (0..8).collect::<Vec<_>>());
+		assert_eq!(kept(8, 3), vec![0, 1, 2]);
+		assert!(kept(8, 0).is_empty());
+	}
+
+	#[test]
+	fn a_long_stream_is_thinned_evenly_and_stays_bounded() {
+		for count in [9, 10, 17, 100, 1000, 12_345] {
+			let frames = kept(8, count);
+			assert!(frames.len() <= 8, "{count}: kept {}", frames.len());
+			assert!(frames.len() >= 4, "{count}: kept only {}", frames.len());
+			// The first frame stays, and the gaps are all the same.
+			assert_eq!(frames[0], 0);
+			let gap = frames[1] - frames[0];
+			assert!(frames.windows(2).all(|w| w[1] - w[0] == gap), "{count}: {frames:?}");
+			// The last frame kept is within one gap of the end, so the whole video is covered.
+			assert!(count - 1 - frames.last().unwrap() < gap, "{count}: {frames:?}");
+		}
+	}
 }

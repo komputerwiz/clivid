@@ -25,7 +25,7 @@ Nothing has been published or tagged yet, and the API has not met a real consume
 - [x] `Playback::restart` and `restart_with` take a `&Video` that they do not use. Drop it now, or keep it on purpose and say why.
 - [x] `encode::resize` takes a `Clip` but lives in `encode` because it needs the `image` crate. Decide whether that is the final home.
 - [x] Accept or remove the `ratatui-core` coupling. `VideoWidget` exposes its types, so a major version bump there is a breaking change for us.
-- [ ] Streaming encode for long videos. `encode::encode` takes `&[(RgbaImage, u16)]`, so streaming would change its signature. Build it first, or commit to adding it as a new function and keeping this one.
+- [x] Streaming encode for long videos. `encode::encode` takes `&[(RgbaImage, u16)]`, so streaming would change its signature. Build it first, or commit to adding it as a new function and keeping this one. (Done: `encode::Encoder`, with `encode::encode` unchanged.)
 - [x] Write the minimum-Rust-version policy down, in `CLAUDE.md` and the README.
 
 ## 4. Tests and CI

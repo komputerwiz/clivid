@@ -100,7 +100,7 @@ While playing: `q`, Esc or Ctrl-C quit; space pauses; Left and Right seek 5 seco
 Inputs:
 
 - PNG, JPEG and GIF are read directly. Animated GIFs keep every frame and its delay.
-- Anything else is treated as video and decoded by running `ffmpeg`, which must be on `PATH`. `ffmpeg` also handles rotation metadata and scales frames to the output size, so memory use stays small.
+- Anything else is treated as video and decoded by running `ffmpeg`, which must be on `PATH`. `ffmpeg` also handles rotation metadata and scales frames to the output size. A video is read twice: a first pass picks the palette from up to 256 frames spread over the whole video, and a second encodes each frame as it arrives, so memory stays small however long the video is. For a video of up to 256 frames the output is the same as encoding every frame at once. Images and GIFs are encoded as before.
 
 ## Editing a file
 
@@ -170,6 +170,10 @@ let opts = EncodeOptions::default().mode(Mode::Octant).max_cols(100).max_rows(30
 ```
 
 `Clip`, `ClipFrame` and `Header` are `#[non_exhaustive]` too. Make a clip with `Clip::new` and `ClipFrame::new`, or with `Clip::from_video`; the fields of a `Clip` can be changed in place, as long as every frame keeps `cols * rows` cells.
+
+### Encoding a long video
+
+`encode::encode` takes every frame at once. To encode frames as they arrive, build an `encode::Encoder` and push them one at a time. The palette is written at the start of the file, so it has to be chosen first, from sample frames you pass to `Encoder::new`: all of them for a short clip, or an even spread of a long one. `source::stream_video` gives the frames of a video as `ffmpeg` produces them, which suits both passes. `clivid encode` does exactly this; see `encode_video` in `src/main.rs`.
 
 ### Standalone terminal player
 
@@ -298,7 +302,7 @@ clivid follows semantic versioning. Before 1.0, a breaking change raises the min
 - Text cells only. There is no Kitty, iTerm2 or Sixel image support, so resolution is limited to the sub-pixels of a cell.
 - No audio.
 - Seeking costs up to one key-frame interval of decoding, and only goes to a time, not to a frame number or a marker.
-- `encode` holds all frames in memory, which is fine for short clips and wasteful for long ones.
+- `encode::encode` holds all frames in memory, which is fine for short clips. For a long one, use `Encoder` (below), as `clivid encode` does for video. The palette of a video longer than 256 frames comes from a spread of its frames, so a color that appears only in between is matched to the nearest palette entry.
 - Video pixel aspect ratio metadata is ignored.
 - Mono assumes light text on a dark background.
 - Sextant and octant glyphs need terminal fonts that include them.

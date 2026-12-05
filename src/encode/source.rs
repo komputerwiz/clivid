@@ -7,10 +7,10 @@ use image::{AnimationDecoder, ImageFormat, RgbaImage, codecs::gif::GifDecoder};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Seek};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::thread::JoinHandle;
 
 /// A decoded frame and its display time in ms (0 = use the encoder's default).
-/// A decoded frame and its delay in milliseconds.
 pub type TimedFrame = (RgbaImage, u16);
 
 /// Delay used when a GIF frame specifies none; matches what browsers do.
@@ -80,16 +80,33 @@ impl Default for VideoOptions {
 /// Load any supported input. PNG, JPEG and GIF are read directly (GIFs keep every frame
 /// and their own timing); anything else is treated as video and decoded with `ffmpeg`,
 /// scaled to the size `opts` will encode it at.
+///
+/// This holds every frame in memory. For a long video, use [`stream_video`] with
+/// [`Encoder`](super::Encoder) instead.
 pub fn load_auto(path: &Path, opts: &EncodeOptions, video: &VideoOptions) -> Result<Vec<TimedFrame>, LoadError> {
+	if is_image(path)? {
+		Ok(load_from_reader(BufReader::new(std::fs::File::open(path)?))?)
+	} else {
+		stream_video(path, opts, video)?.collect()
+	}
+}
+
+/// Whether the file is a PNG, JPEG or GIF, which [`load`] reads directly. Anything else is
+/// treated as video, for [`stream_video`] and [`load_video`].
+pub fn is_image(path: &Path) -> io::Result<bool> {
 	let mut file = BufReader::new(std::fs::File::open(path)?);
 	let head = peek(&mut file)?;
-	match image::guess_format(&head) {
-		Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif) => Ok(load_from_reader(file)?),
-		_ => {
-			let (w, h) = probe_size(path, video.start)?;
-			load_video(path, video, Some(pixel_size(w, h, opts)))
-		}
-	}
+	Ok(matches!(image::guess_format(&head), Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif)))
+}
+
+/// Decode a video with `ffmpeg`, scaled to the size `opts` will encode it at, and give the
+/// frames one at a time as `ffmpeg` produces them.
+///
+/// Reading the whole iterator costs the same as [`load_auto`] but holds only one frame at
+/// a time. An error from `ffmpeg` (or a video with no frames) comes as the last item.
+pub fn stream_video(path: &Path, opts: &EncodeOptions, video: &VideoOptions) -> Result<VideoFrames, LoadError> {
+	let (w, h) = probe_size(path, video.start)?;
+	video_frames(path, video, Some(pixel_size(w, h, opts)))
 }
 
 /// Load an image file. Animated GIFs yield every frame, other formats yield one.
@@ -148,6 +165,25 @@ pub(crate) fn probe_size(path: &Path, start: Option<f64>) -> Result<(u32, u32), 
 /// Decode a video with `ffmpeg`. With `size`, frames are scaled to exactly that many
 /// pixels; otherwise they keep the source size.
 pub fn load_video(path: &Path, opts: &VideoOptions, size: Option<(u32, u32)>) -> Result<Vec<TimedFrame>, LoadError> {
+	video_frames(path, opts, size)?.collect()
+}
+
+/// The frames of a video being decoded by `ffmpeg`; see [`stream_video`].
+///
+/// Dropping it early stops `ffmpeg`.
+pub struct VideoFrames {
+	child: Child,
+	stdout: BufReader<ChildStdout>,
+	stderr: Option<JoinHandle<String>>,
+	buf: Vec<u8>,
+	width: u32,
+	height: u32,
+	fps: f64,
+	count: u64,
+	done: bool,
+}
+
+fn video_frames(path: &Path, opts: &VideoOptions, size: Option<(u32, u32)>) -> Result<VideoFrames, LoadError> {
 	if !(opts.fps.is_finite() && opts.fps > 0.0) {
 		return Err(LoadError::Ffmpeg("fps must be positive".into()));
 	}
@@ -169,37 +205,68 @@ pub fn load_video(path: &Path, opts: &VideoOptions, size: Option<(u32, u32)>) ->
 		.args(["-an", "-sn", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]);
 
 	let mut child = spawn(cmd)?;
-	let stderr = drain_stderr(&mut child);
-	let mut stdout = BufReader::new(child.stdout.take().expect("stdout is piped"));
+	let stderr = Some(drain_stderr(&mut child));
+	let stdout = BufReader::new(child.stdout.take().expect("stdout is piped"));
+	let buf = vec![0u8; width as usize * height as usize * 4];
+	Ok(VideoFrames { child, stdout, stderr, buf, width, height, fps: opts.fps, count: 0, done: false })
+}
 
-	let frame_len = width as usize * height as usize * 4;
-	let mut frames: Vec<TimedFrame> = Vec::new();
-	let mut buf = vec![0u8; frame_len];
-	let read_result: Result<(), LoadError> = loop {
-		match read_full(&mut stdout, &mut buf) {
-			Ok(0) => break Ok(()),
-			Ok(n) if n < frame_len => break Err(LoadError::Ffmpeg("output ended in the middle of a frame".into())),
+impl VideoFrames {
+	/// After the last frame: wait for `ffmpeg` and report how it ended, if badly.
+	fn finish(&mut self) -> Option<Result<TimedFrame, LoadError>> {
+		self.done = true;
+		let status = match self.child.wait() {
+			Ok(status) => status,
+			Err(e) => return Some(Err(e.into())),
+		};
+		let stderr = self.stderr.take().and_then(|t| t.join().ok()).unwrap_or_default();
+		if !status.success() {
+			return Some(Err(LoadError::Ffmpeg(failure_message(&stderr, status))));
+		}
+		if self.count == 0 {
+			return Some(Err(LoadError::Ffmpeg("no frames decoded (is --start past the end of the video?)".into())));
+		}
+		None
+	}
+
+	/// After a failure to read: stop `ffmpeg` and report the failure.
+	fn fail(&mut self, error: LoadError) -> Option<Result<TimedFrame, LoadError>> {
+		self.done = true;
+		let _ = self.child.kill();
+		let _ = self.child.wait();
+		Some(Err(error))
+	}
+}
+
+impl Iterator for VideoFrames {
+	type Item = Result<TimedFrame, LoadError>;
+
+	fn next(&mut self) -> Option<Self::Item> {
+		if self.done {
+			return None;
+		}
+		match read_full(&mut self.stdout, &mut self.buf) {
+			Ok(0) => return self.finish(),
+			Ok(n) if n < self.buf.len() => return self.fail(LoadError::Ffmpeg("output ended in the middle of a frame".into())),
 			Ok(_) => {}
-			Err(e) => break Err(e.into()),
+			Err(e) => return self.fail(e.into()),
 		}
 		// Round cumulative time so delays don't drift for fps values like 12 or 29.97.
-		let n = frames.len() as f64;
-		let delay = ((n + 1.0) * 1000.0 / opts.fps).round() - (n * 1000.0 / opts.fps).round();
-		let img = RgbaImage::from_raw(width, height, buf.clone()).expect("buffer matches dimensions");
-		frames.push((img, delay.clamp(1.0, u16::MAX as f64) as u16));
-	};
-	drop(stdout);
+		let n = self.count as f64;
+		let delay = ((n + 1.0) * 1000.0 / self.fps).round() - (n * 1000.0 / self.fps).round();
+		let img = RgbaImage::from_raw(self.width, self.height, self.buf.clone()).expect("buffer matches dimensions");
+		self.count += 1;
+		Some(Ok((img, delay.clamp(1.0, u16::MAX as f64) as u16)))
+	}
+}
 
-	let status = child.wait()?;
-	let stderr = stderr.join().unwrap_or_default();
-	read_result?;
-	if !status.success() {
-		return Err(LoadError::Ffmpeg(failure_message(&stderr, status)));
+impl Drop for VideoFrames {
+	fn drop(&mut self) {
+		if !self.done {
+			let _ = self.child.kill();
+			let _ = self.child.wait();
+		}
 	}
-	if frames.is_empty() {
-		return Err(LoadError::Ffmpeg("no frames decoded (is --start past the end of the video?)".into()));
-	}
-	Ok(frames)
 }
 
 fn ffmpeg() -> Command {
