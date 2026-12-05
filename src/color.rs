@@ -3,6 +3,7 @@
 use crate::{Cell, Mode, Rgb, Video};
 use std::str::FromStr;
 
+/// How many colors a terminal can show. Ordered from the fewest to the most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ColorDepth {
 	/// No color: default foreground and background only.
@@ -16,6 +17,7 @@ pub enum ColorDepth {
 }
 
 impl ColorDepth {
+	/// Every depth, from the richest to mono.
 	pub const ALL: [ColorDepth; 4] = [ColorDepth::TrueColor, ColorDepth::Ansi256, ColorDepth::Ansi16, ColorDepth::Mono];
 
 	/// Best guess for the current terminal, from `NO_COLOR`, `COLORTERM`, `TERM` and `TERM_PROGRAM`.
@@ -23,6 +25,7 @@ impl ColorDepth {
 		Self::detect_from(|key| std::env::var(key).ok())
 	}
 
+	/// Like [`detect`](Self::detect), reading variables through `get` instead of the environment.
 	pub fn detect_from(get: impl Fn(&str) -> Option<String>) -> Self {
 		let var = |key: &str| get(key).filter(|v| !v.is_empty());
 		let term = var("TERM").unwrap_or_default();
@@ -41,6 +44,7 @@ impl ColorDepth {
 		ColorDepth::Ansi16
 	}
 
+	/// The name used on the command line: `mono`, `16`, `256` or `truecolor`.
 	pub fn name(self) -> &'static str {
 		match self {
 			ColorDepth::Mono => "mono",
@@ -74,10 +78,12 @@ pub enum Paint {
 	Ansi16(u8),
 	/// xterm palette index 16..=255.
 	Ansi256(u8),
+	/// A 24-bit color.
 	Rgb(Rgb),
 }
 
 impl Paint {
+	/// The closest paint to `color` that a terminal of the given depth can show.
 	pub fn from_rgb(color: Rgb, depth: ColorDepth) -> Paint {
 		match depth {
 			ColorDepth::Mono => Paint::Default,
@@ -115,13 +121,13 @@ const ANSI16: [Rgb; 16] = [
 	Rgb::new(255, 255, 255),
 ];
 
-pub fn nearest_ansi16(color: Rgb) -> u8 {
+pub(crate) fn nearest_ansi16(color: Rgb) -> u8 {
 	(0..16u8).min_by_key(|&i| distance(ANSI16[i as usize], color)).unwrap()
 }
 
 /// Nearest of the 6x6x6 color cube (16..=231) and the gray ramp (232..=255).
 /// Colors 0..=15 are skipped because terminal themes redefine them.
-pub fn nearest_ansi256(color: Rgb) -> u8 {
+pub(crate) fn nearest_ansi256(color: Rgb) -> u8 {
 	const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
 	let level = |v: u8| (0..6).min_by_key(|&i| (LEVELS[i] as i32 - v as i32).abs()).unwrap();
 	let (r, g, b) = (level(color.r), level(color.g), level(color.b));
@@ -138,8 +144,11 @@ pub fn nearest_ansi256(color: Rgb) -> u8 {
 /// A cell ready to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Styled {
+	/// The character to print.
 	pub ch: char,
+	/// Foreground color.
 	pub fg: Paint,
+	/// Background color.
 	pub bg: Paint,
 }
 
@@ -160,6 +169,7 @@ pub struct Painter {
 const MONO_THRESHOLD: f32 = 127.0;
 
 impl Painter {
+	/// A painter for the video's mode and palette at the given depth.
 	pub fn new(video: &Video<'_>, depth: ColorDepth) -> Self {
 		let mode = video.header().mode;
 		let mut paints = [Paint::Default; 256];
@@ -174,10 +184,12 @@ impl Painter {
 		Painter { mode, depth, paints, lit, full_mask }
 	}
 
+	/// The depth this painter draws at.
 	pub fn depth(&self) -> ColorDepth {
 		self.depth
 	}
 
+	/// The character and colors to draw for `cell`.
 	pub fn style(&self, cell: Cell) -> Styled {
 		if self.depth != ColorDepth::Mono {
 			return Styled { ch: self.mode.glyph_char(cell.glyph), fg: self.paints[cell.fg as usize], bg: self.paints[cell.bg as usize] };

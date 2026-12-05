@@ -1,5 +1,31 @@
 //! clivid: encode and play back video as terminal cells.
 
+#![warn(missing_docs)]
+
+/// Builder methods for the option structs: one `fn name(self, value) -> Self` per field.
+/// `set` stores the value as given, `some` wraps it in `Some` for an `Option` field.
+macro_rules! setters {
+	($($kind:ident $name:ident: $ty:ty),* $(,)?) => {
+		$(setters!(@one $kind $name: $ty);)*
+	};
+	(@one set $name:ident: $ty:ty) => {
+		#[doc = concat!("Set `", stringify!($name), "`.")]
+		#[must_use]
+		pub fn $name(mut self, value: $ty) -> Self {
+			self.$name = value;
+			self
+		}
+	};
+	(@one some $name:ident: $ty:ty) => {
+		#[doc = concat!("Set `", stringify!($name), "`.")]
+		#[must_use]
+		pub fn $name(mut self, value: $ty) -> Self {
+			self.$name = Some(value);
+			self
+		}
+	};
+}
+
 pub mod cell;
 pub mod color;
 pub mod edit;
@@ -22,21 +48,32 @@ pub use playback::{Playback, PlaybackOptions};
 
 use std::fmt;
 
+/// The result type of this crate.
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// What can go wrong reading, writing, editing or encoding a video.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
+	/// The data does not start with `CVID`.
 	BadMagic,
+	/// The file has a version byte this reader does not know.
 	UnsupportedVersion(u8),
+	/// The file uses a render mode this reader does not know.
 	UnknownMode(u8),
+	/// The data ends in the middle of a structure.
 	Truncated,
+	/// The data is inconsistent, for example a delta run outside the grid or an unknown flag.
 	Corrupt(&'static str),
+	/// A palette has more than 256 entries.
 	PaletteTooLarge(usize),
 	/// The file needs a cargo feature of this crate that is not enabled.
 	FeatureDisabled(&'static str),
+	/// A frame has a different number of cells than the video's size needs.
 	DimensionMismatch {
+		/// Cells the size needs.
 		expected: usize,
+		/// Cells the frame has.
 		actual: usize,
 	},
 	/// Encoding was asked to produce a video from zero frames.

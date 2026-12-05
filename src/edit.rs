@@ -3,38 +3,72 @@
 //! A [`Clip`] holds every frame as a full cell grid, so edits don't have to reason about
 //! key and delta frames. Build one with [`Clip::from_video`], change it, and turn it back
 //! into file bytes with [`Clip::to_bytes`], which chooses key frames again.
+//!
+//! Changing the size of a clip needs image scaling, so it is `encode::resize` (behind the
+//! `encode` feature), not a method here.
 
 use crate::{Cell, Error, Mode, Result, Rgb, Video, Writer};
 
 /// One frame of a [`Clip`]: a full grid of cells and how long to show it.
+///
+/// The fields are public so that edits can change them in place. A frame in a clip must have
+/// exactly `cols * rows` cells; [`Clip::to_bytes`] rejects one that does not.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ClipFrame {
+	/// Row-major cells, `cols * rows` of them.
 	pub cells: Vec<Cell>,
 	/// Never 0. A `u32` so that retiming and merging cannot overflow the file's `u16` delay;
 	/// [`Clip::to_bytes`] splits longer delays.
 	pub delay_ms: u32,
 }
 
+impl ClipFrame {
+	/// A frame showing `cells` for `delay_ms` (raised to 1 if it is 0).
+	pub fn new(cells: Vec<Cell>, delay_ms: u32) -> Self {
+		ClipFrame { cells, delay_ms: delay_ms.max(1) }
+	}
+}
+
 /// A video decoded into owned, fully expanded frames.
+///
+/// The fields are public so that edits can change them in place, but they have to stay
+/// consistent: every frame has `cols * rows` cells and the palette has at most 256 entries.
+/// [`Clip::to_bytes`] reports a clip that breaks this.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Clip {
+	/// The render mode of the cells.
 	pub mode: Mode,
+	/// Width in cells.
 	pub cols: u16,
+	/// Height in cells.
 	pub rows: u16,
+	/// The colors that cell indices refer to.
 	pub palette: Vec<Rgb>,
 	/// Times to play; 0 means forever.
 	pub loop_count: u16,
+	/// Delay in milliseconds for frames that are stored without one.
 	pub default_delay_ms: u16,
+	/// The frames, in playing order.
 	pub frames: Vec<ClipFrame>,
 }
 
 /// How [`Clip::to_bytes`] stores the frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct WriteOptions {
 	/// Frames between forced key frames.
 	pub keyframe_interval: u32,
 	/// Compress with LZ4. Needs the `lz4` feature.
 	pub lz4: bool,
+}
+
+impl WriteOptions {
+	setters! {
+		set keyframe_interval: u32,
+		set lz4: bool,
+	}
 }
 
 impl Default for WriteOptions {
@@ -44,6 +78,12 @@ impl Default for WriteOptions {
 }
 
 impl Clip {
+	/// An empty clip of the given size, to fill with [`ClipFrame`]s. It loops forever and has
+	/// a default delay of 100 ms.
+	pub fn new(mode: Mode, cols: u16, rows: u16, palette: Vec<Rgb>) -> Self {
+		Clip { mode, cols, rows, palette, loop_count: 0, default_delay_ms: 100, frames: Vec::new() }
+	}
+
 	/// Decode every frame of a video.
 	pub fn from_video(video: &Video<'_>) -> Result<Self> {
 		let header = video.header();

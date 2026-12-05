@@ -12,19 +12,28 @@ pub(crate) const FLAG_LZ4: u8 = 1;
 pub(crate) const FLAG_PLANAR: u8 = 2;
 pub(crate) const KNOWN_FLAGS: u8 = FLAG_LZ4 | FLAG_PLANAR;
 
+/// The fixed-size start of a file. Read it with [`Video::header`](super::Video::header).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Header {
+	/// The render mode.
 	pub mode: Mode,
+	/// Width in cells.
 	pub cols: u16,
+	/// Height in cells.
 	pub rows: u16,
+	/// Number of frames.
 	pub frame_count: u32,
+	/// Delay of frames that are stored with a delay of 0.
 	pub default_delay_ms: u16,
 	/// Number of times to play; 0 means forever.
 	pub loop_count: u16,
+	/// Format flags; see the module docs of [`format`](crate::format).
 	pub flags: u8,
 }
 
 impl Header {
+	/// Cells in one frame, `cols * rows`.
 	pub fn cell_count(&self) -> usize {
 		self.cols as usize * self.rows as usize
 	}

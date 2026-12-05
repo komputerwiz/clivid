@@ -12,22 +12,30 @@ pub struct Video<'a> {
 	frames: Cow<'a, [u8]>,
 }
 
+/// Whether a frame stands alone or changes the one before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameKind {
+	/// Holds every cell.
 	Key,
+	/// Holds only the cells that changed.
 	Delta,
 }
 
+/// One frame of a file, not yet applied to a grid. Pass it to [`Decoder::apply`].
 #[derive(Clone, Copy, Debug)]
 pub struct Frame<'a> {
 	/// How long to show this frame; the default delay is already applied.
 	pub delay_ms: u16,
+	/// Key or delta.
 	pub kind: FrameKind,
 	planar: bool,
 	payload: &'a [u8],
 }
 
 impl<'a> Video<'a> {
+	/// Read the header and palette, and decompress the frame data if the file needs it.
+	///
+	/// The frames themselves are checked as they are read.
 	pub fn parse(bytes: &'a [u8]) -> Result<Self> {
 		let (header, palette_len) = Header::read(bytes)?;
 		if palette_len > 256 {
@@ -55,10 +63,12 @@ impl<'a> Video<'a> {
 		self.frames.len()
 	}
 
+	/// The file header.
 	pub fn header(&self) -> &Header {
 		&self.header
 	}
 
+	/// Number of palette entries.
 	pub fn palette_len(&self) -> usize {
 		self.palette.len() / 3
 	}
@@ -71,11 +81,14 @@ impl<'a> Video<'a> {
 		}
 	}
 
+	/// The palette colors in index order.
 	pub fn palette(&self) -> impl Iterator<Item = Rgb> + 'a {
 		let bytes = self.palette;
 		(0..bytes.len() / 3).map(move |i| Rgb::new(bytes[3 * i], bytes[3 * i + 1], bytes[3 * i + 2]))
 	}
 
+	/// Iterate over the frames from the first. Each is a [`Result`], since the data is only
+	/// checked as it is read.
 	pub fn frames(&self) -> Frames<'_> {
 		Frames {
 			rest: &self.frames,
@@ -97,6 +110,7 @@ impl<'a> Video<'a> {
 		}
 	}
 
+	/// A decoder for this video, with an all-default grid.
 	pub fn decoder(&self) -> Decoder {
 		Decoder::new(&self.header)
 	}
@@ -135,6 +149,7 @@ pub struct FrameCursor {
 	remaining: u32,
 }
 
+/// An iterator over a video's frames; see [`Video::frames`].
 pub struct Frames<'a> {
 	rest: &'a [u8],
 	total: usize,
@@ -188,6 +203,7 @@ impl<'a> Iterator for Frames<'a> {
 
 /// Holds the current cell grid and applies frames to it in order.
 #[derive(Clone, Debug)]
+/// The cell grid of a video at some frame; apply frames to it in order.
 pub struct Decoder {
 	cols: usize,
 	rows: usize,
@@ -195,14 +211,17 @@ pub struct Decoder {
 }
 
 impl Decoder {
+	/// A decoder with an all-default grid of the header's size.
 	pub fn new(header: &Header) -> Self {
 		Decoder { cols: header.cols as usize, rows: header.rows as usize, cells: vec![Cell::default(); header.cell_count()] }
 	}
 
+	/// Width in cells.
 	pub fn cols(&self) -> usize {
 		self.cols
 	}
 
+	/// Height in cells.
 	pub fn rows(&self) -> usize {
 		self.rows
 	}
@@ -212,6 +231,7 @@ impl Decoder {
 		&self.cells
 	}
 
+	/// The cell at a column and row.
 	pub fn cell(&self, col: usize, row: usize) -> Cell {
 		self.cells[row * self.cols + col]
 	}
@@ -290,6 +310,7 @@ impl Decoder {
 		}
 	}
 
+	/// Apply a frame to the grid.
 	pub fn apply(&mut self, frame: &Frame<'_>) -> Result<()> {
 		self.apply_with(frame, |_| {})
 	}

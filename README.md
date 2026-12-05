@@ -15,6 +15,7 @@ clivid draws pictures out of Unicode block, sextant, octant and braille characte
 - [Color depth](#color-depth)
 - [Cargo features](#cargo-features)
 - [The `.cvid` format](#the-cvid-format)
+- [Versioning](#versioning)
 - [Limitations](#limitations)
 - [Development](#development)
 - [License](#license)
@@ -152,11 +153,23 @@ The widget centers the picture in the area it is given, crops it if the area is 
 `Playback` and `Painter` do not depend on any UI crate:
 
 - `Playback` owns timing: call `tick` with the time since the last call. It handles frame delays, looping (`set_loops`), pause and restart, and holds the last frame when it finishes.
-- `Playback::with_options(&video, &PlaybackOptions { .. })` overrides what the file says without editing it: `loops`, a `start` and `duration` range that loops repeat, a `speed`, and a `max_fps` limit on how often `tick` reports a changed picture. `set_speed`, `set_max_fps`, `set_range` and `set_loops` change them later.
+- `Playback::with_options(&video, &PlaybackOptions::default().speed(2.0))` overrides what the file says without editing it: `loops`, a `start` and `duration` range that loops repeat, a `speed`, and a `max_fps` limit on how often `tick` reports a changed picture. `set_speed`, `set_max_fps`, `set_range` and `set_loops` change them later.
 - `seek(&video, position)` jumps to a time on the video's timeline, decoding from the nearest key frame. `position()`, `duration()` and `range()` report where playback is, for a progress bar. `tick_with`, `seek_with` and `restart_with` also tell you which cells changed, so you can redraw only those; `until_next_change()` says how long you may sleep.
 - `Painter::new(&video, depth).style(cell)` turns a stored cell into a character plus foreground and background colors at the chosen color depth.
 
 An adapter for another toolkit is a loop over `playback.decoder().cell(col, row)`.
+
+### Options
+
+The option structs (`EncodeOptions`, `PlaybackOptions`, `PlayOptions`, `WriteOptions`, `source::VideoOptions`) are `#[non_exhaustive]`, so a new field is never a breaking change. Start from `Default::default()` and chain the setter named after each field; the fields stay public to read.
+
+```rust
+use clivid::{Mode, encode::EncodeOptions};
+
+let opts = EncodeOptions::default().mode(Mode::Octant).max_cols(100).max_rows(30).lz4(true);
+```
+
+`Clip`, `ClipFrame` and `Header` are `#[non_exhaustive]` too. Make a clip with `Clip::new` and `ClipFrame::new`, or with `Clip::from_video`; the fields of a `Clip` can be changed in place, as long as every frame keeps `cols * rows` cells.
 
 ### Standalone terminal player
 
@@ -271,6 +284,14 @@ A new release reads every file an earlier release wrote; the files in `tests/gol
 - An optional feature gets a new header flag. Readers reject flags they do not know, so a flag is only set when the file needs it, and an older reader fails with an error instead of misreading.
 - A new render mode takes the next mode value. Older readers reject such a file with `UnknownMode`.
 - The version byte (1 now) changes only for a layout that older readers cannot skip over, and the reader for the old version stays.
+
+## Versioning
+
+clivid follows semantic versioning. Before 1.0, a breaking change raises the minor number (0.1 to 0.2). The public API is everything `pub` in the library, the CLI's options and exit codes, the cargo feature names and the file format; the format has its own rules (see [Compatibility](#compatibility)).
+
+- **Minimum Rust version.** 1.89, set by what the newest dependencies need and checked in CI. Raising it is a breaking change before 1.0 and a minor release after.
+- **`ratatui-core`.** `VideoWidget` has `ratatui-core` types in its signature, so clivid's `ratatui` feature follows one `ratatui-core` major version at a time (0.1 today, shared with `ratatui` 0.30). Moving to a new `ratatui-core` major version is a breaking change for clivid: a minor release before 1.0 and a major one after. A project on another ratatui version can build its own adapter from `Playback` and `Painter`.
+- **Both crates move together.** `clivid-macros` is released with the same version number as `clivid`.
 
 ## Limitations
 

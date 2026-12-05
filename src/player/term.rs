@@ -13,7 +13,9 @@ use crossterm::{
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
+/// Settings for [`play`]. Build one with [`Default`] and the setter methods.
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct PlayOptions {
 	/// Loops, range, speed and frame rate limit; see [`PlaybackOptions`].
 	pub playback: PlaybackOptions,
@@ -22,6 +24,14 @@ pub struct PlayOptions {
 	/// Draw in place below the cursor instead of on the alternate screen, and leave the last
 	/// frame on screen afterwards. The terminal must be at least as large as the video.
 	pub inline: bool,
+}
+
+impl PlayOptions {
+	setters! {
+		set playback: PlaybackOptions,
+		some depth: ColorDepth,
+		set inline: bool,
+	}
 }
 
 /// How far a seek key jumps, in video time.
@@ -187,7 +197,7 @@ fn run(video: &Video<'_>, opts: &PlayOptions, mut playback: Playback) -> io::Res
 				Action::SpeedUp => playback.set_speed((playback.speed() * SPEED_STEP).min(SPEED_RANGE.1)).map_err(to_io)?,
 				Action::SlowDown => playback.set_speed((playback.speed() / SPEED_STEP).max(SPEED_RANGE.0)).map_err(to_io)?,
 				Action::ResetSpeed => playback.set_speed(1.0).map_err(to_io)?,
-				Action::Restart => playback.restart_with(video, |i| dirty[i] = true).map_err(to_io)?,
+				Action::Restart => playback.restart_with(|i| dirty[i] = true),
 			}
 		}
 		if redraw {

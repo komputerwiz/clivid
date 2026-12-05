@@ -19,14 +19,14 @@ Nothing has been published or tagged yet, and the API has not met a real consume
 
 ## 3. Review the public API
 
-- [ ] Option structs (`EncodeOptions`, `PlaybackOptions`, `PlayOptions`, `WriteOptions`, `Header`): choose `#[non_exhaustive]` with builders, or keep struct literals and promise to add fields only with defaults. Update the README examples to match.
-- [ ] Go through `cargo doc --all-features` and remove anything `pub` by accident. Check that every public item has a doc comment.
-- [ ] Decide whether `Clip` and `ClipFrame` should keep public fields. Callers can currently make a `Clip` whose cell count does not match its size, which only `to_bytes` catches.
-- [ ] `Playback::restart` and `restart_with` take a `&Video` that they do not use. Drop it now, or keep it on purpose and say why.
-- [ ] `encode::resize` takes a `Clip` but lives in `encode` because it needs the `image` crate. Decide whether that is the final home.
-- [ ] Accept or remove the `ratatui-core` coupling. `VideoWidget` exposes its types, so a major version bump there is a breaking change for us.
+- [x] Option structs (`EncodeOptions`, `PlaybackOptions`, `PlayOptions`, `WriteOptions`, `Header`): choose `#[non_exhaustive]` with builders, or keep struct literals and promise to add fields only with defaults. Update the README examples to match.
+- [x] Go through `cargo doc --all-features` and remove anything `pub` by accident. Check that every public item has a doc comment.
+- [x] Decide whether `Clip` and `ClipFrame` should keep public fields. Callers can currently make a `Clip` whose cell count does not match its size, which only `to_bytes` catches.
+- [x] `Playback::restart` and `restart_with` take a `&Video` that they do not use. Drop it now, or keep it on purpose and say why.
+- [x] `encode::resize` takes a `Clip` but lives in `encode` because it needs the `image` crate. Decide whether that is the final home.
+- [x] Accept or remove the `ratatui-core` coupling. `VideoWidget` exposes its types, so a major version bump there is a breaking change for us.
 - [ ] Streaming encode for long videos. `encode::encode` takes `&[(RgbaImage, u16)]`, so streaming would change its signature. Build it first, or commit to adding it as a new function and keeping this one.
-- [ ] Write the minimum-Rust-version policy down, in `CLAUDE.md` and the README.
+- [x] Write the minimum-Rust-version policy down, in `CLAUDE.md` and the README.
 
 ## 4. Tests and CI
 

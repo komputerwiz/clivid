@@ -2,14 +2,19 @@
 
 use crate::octants::OCTANTS;
 
+/// An 8-bit-per-channel color.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rgb {
+	/// Red.
 	pub r: u8,
+	/// Green.
 	pub g: u8,
+	/// Blue.
 	pub b: u8,
 }
 
 impl Rgb {
+	/// The color with the given red, green and blue.
 	pub const fn new(r: u8, g: u8, b: u8) -> Self {
 		Self { r, g, b }
 	}
@@ -22,11 +27,16 @@ impl Rgb {
 /// into the brightness ramp instead. `fg` and `bg` index the global palette.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cell {
+	/// Sub-pixel mask or ramp index; see the type docs.
 	pub glyph: u8,
+	/// Palette index of the foreground color.
 	pub fg: u8,
+	/// Palette index of the background color.
 	pub bg: u8,
 }
 
+/// How a cell turns sub-pixels into a character. The value of each variant is its byte in
+/// the file header. More modes may be added, so match with a wildcard arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 #[non_exhaustive]
@@ -66,6 +76,7 @@ fn sextant_char(mask: u8) -> char {
 }
 
 impl Mode {
+	/// Every mode.
 	pub const ALL: [Mode; 6] = [Mode::HalfBlock, Mode::Quadrant, Mode::Sextant, Mode::Octant, Mode::Braille, Mode::Ascii];
 
 	/// The name used on the command line and in `include_video!`.
@@ -80,6 +91,7 @@ impl Mode {
 		}
 	}
 
+	/// The mode stored as `value` in a file header, or `None` if there is no such mode.
 	pub fn from_u8(value: u8) -> Option<Self> {
 		match value {
 			0 => Some(Mode::HalfBlock),

@@ -17,6 +17,7 @@ use std::time::Duration;
 
 /// Settings that override what the file says, or how fast it plays.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PlaybackOptions {
 	/// Number of times to play the range (0 = forever); `None` uses the file's setting.
 	pub loops: Option<u16>,
@@ -31,6 +32,16 @@ pub struct PlaybackOptions {
 	/// Frames are still decoded on schedule, so timing stays right; only drawing is
 	/// throttled. For slow terminals.
 	pub max_fps: Option<f64>,
+}
+
+impl PlaybackOptions {
+	setters! {
+		some loops: u16,
+		set start: Duration,
+		some duration: Duration,
+		set speed: f64,
+		some max_fps: f64,
+	}
 }
 
 impl Default for PlaybackOptions {
@@ -53,6 +64,7 @@ struct Spot {
 	elapsed: Duration,
 }
 
+/// Plays a video over time: it decides which frame is showing and keeps the cell grid current.
 #[derive(Clone, Debug)]
 pub struct Playback {
 	decoder: Decoder,
@@ -173,19 +185,18 @@ impl Playback {
 	}
 
 	/// Go back to the start of the range and play again from the start.
-	pub fn restart(&mut self, video: &Video<'_>) -> Result<()> {
-		self.restart_with(video, |_| {})
+	pub fn restart(&mut self) {
+		self.restart_with(|_| {});
 	}
 
 	/// Like [`restart`](Self::restart), calling `changed(index)` for each cell that differs.
-	pub fn restart_with(&mut self, _video: &Video<'_>, mut changed: impl FnMut(usize)) -> Result<()> {
+	pub fn restart_with(&mut self, mut changed: impl FnMut(usize)) {
 		if self.total.is_zero() {
-			return Ok(());
+			return;
 		}
 		self.restore_anchor(&mut changed);
 		self.loops_done = 0;
 		self.finished = false;
-		Ok(())
 	}
 
 	fn restore_anchor(&mut self, changed: &mut impl FnMut(usize)) {
@@ -371,10 +382,12 @@ impl Playback {
 		self.finished
 	}
 
+	/// Whether time is held. A paused playback ignores the time passed to `tick`.
 	pub fn is_paused(&self) -> bool {
 		self.paused
 	}
 
+	/// Pause or resume.
 	pub fn set_paused(&mut self, paused: bool) {
 		self.paused = paused;
 	}
@@ -384,6 +397,7 @@ impl Playback {
 		self.loop_limit = loops;
 	}
 
+	/// The speed factor; 1.0 is normal.
 	pub fn speed(&self) -> f64 {
 		self.speed
 	}

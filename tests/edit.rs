@@ -18,7 +18,7 @@ fn source() -> Vec<(RgbaImage, u16)> {
 }
 
 fn encoded(mode: Mode, lz4: bool) -> Vec<u8> {
-	let opts = EncodeOptions { mode, max_cols: 24, max_rows: 12, lz4, ..Default::default() };
+	let opts = EncodeOptions::default().mode(mode).max_cols(24).max_rows(12).lz4(lz4);
 	encode::encode(&source(), &opts).unwrap()
 }
 
@@ -51,7 +51,7 @@ fn every_edit_yields_a_valid_file_in_every_mode() {
 			encode::resize(&mut clip, 6, 6, &EncodeOptions::default());
 			clip.loop_count = 2;
 
-			let out = clip.to_bytes(&WriteOptions { keyframe_interval: 2, lz4 }).unwrap();
+			let out = clip.to_bytes(&WriteOptions::default().keyframe_interval(2).lz4(lz4)).unwrap();
 			let back = assert_valid(&out, mode);
 			assert_eq!(back, {
 				let mut expected = clip.clone();
@@ -78,7 +78,7 @@ fn unedited_clip_survives_a_rewrite() {
 	for lz4 in [false, true] {
 		let bytes = encoded(Mode::Octant, lz4);
 		let clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
-		let again = clip.to_bytes(&WriteOptions { lz4, ..Default::default() }).unwrap();
+		let again = clip.to_bytes(&WriteOptions::default().lz4(lz4)).unwrap();
 		let back = Clip::from_video(&Video::parse(&again).unwrap()).unwrap();
 		assert_eq!(looks(&back), looks(&clip));
 	}

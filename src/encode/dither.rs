@@ -6,18 +6,28 @@
 
 use std::str::FromStr;
 
+/// The error-diffusion kernel used to choose braille dots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dither {
 	/// Plain threshold, no error diffusion.
 	None,
+	/// Floyd-Steinberg.
 	FloydSteinberg,
+	/// Stucki.
 	Stucki,
+	/// Atkinson.
 	Atkinson,
+	/// Jarvis-Judice-Ninke.
 	JarvisJudiceNinke,
+	/// Burkes.
 	Burkes,
+	/// Sierra (the three-row kernel).
 	SierraFull,
+	/// Two-row Sierra.
 	Sierra2,
+	/// Sierra Lite.
 	SierraLite,
+	/// Fan.
 	Fan,
 }
 
@@ -30,6 +40,7 @@ struct Kernel {
 }
 
 impl Dither {
+	/// Every kernel.
 	pub const ALL: [Dither; 10] = [
 		Dither::None,
 		Dither::FloydSteinberg,
@@ -43,6 +54,7 @@ impl Dither {
 		Dither::Fan,
 	];
 
+	/// The name used on the command line.
 	pub fn name(self) -> &'static str {
 		match self {
 			Dither::None => "none",

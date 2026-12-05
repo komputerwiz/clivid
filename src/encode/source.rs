@@ -10,14 +10,18 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 /// A decoded frame and its display time in ms (0 = use the encoder's default).
+/// A decoded frame and its delay in milliseconds.
 pub type TimedFrame = (RgbaImage, u16);
 
 /// Delay used when a GIF frame specifies none; matches what browsers do.
 const GIF_FALLBACK_DELAY_MS: u16 = 100;
 
+/// Why an input could not be loaded.
 #[derive(Debug)]
 pub enum LoadError {
+	/// The image or GIF could not be decoded.
 	Image(image::ImageError),
+	/// The file could not be read.
 	Io(io::Error),
 	/// `ffmpeg` is missing, failed, or produced unusable output.
 	Ffmpeg(String),
@@ -47,7 +51,9 @@ impl From<io::Error> for LoadError {
 	}
 }
 
+/// How to sample a video file with `ffmpeg`. Build one with [`Default`] and the setter methods.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct VideoOptions {
 	/// Frames per second to sample the video at.
 	pub fps: f64,
@@ -55,6 +61,14 @@ pub struct VideoOptions {
 	pub start: Option<f64>,
 	/// Seconds to read after `start`.
 	pub duration: Option<f64>,
+}
+
+impl VideoOptions {
+	setters! {
+		set fps: f64,
+		some start: f64,
+		some duration: f64,
+	}
 }
 
 impl Default for VideoOptions {
@@ -84,6 +98,8 @@ pub fn load(path: &Path) -> image::ImageResult<Vec<TimedFrame>> {
 	load_from_reader(file)
 }
 
+/// Decode PNG, JPEG or GIF data. A GIF gives every frame with its own delay; the others give
+/// one frame with a delay of 0.
 pub fn load_from_reader(mut reader: impl BufRead + Seek) -> image::ImageResult<Vec<TimedFrame>> {
 	let format = image::guess_format(peek(&mut reader)?.as_slice())?;
 	if format == ImageFormat::Gif {
@@ -117,7 +133,7 @@ fn load_gif(reader: impl BufRead + Seek) -> image::ImageResult<Vec<TimedFrame>> 
 }
 
 /// Size in pixels of a video's first frame, after rotation metadata is applied.
-pub fn probe_size(path: &Path, start: Option<f64>) -> Result<(u32, u32), LoadError> {
+pub(crate) fn probe_size(path: &Path, start: Option<f64>) -> Result<(u32, u32), LoadError> {
 	let mut cmd = ffmpeg();
 	if let Some(start) = start {
 		cmd.arg("-ss").arg(start.to_string());

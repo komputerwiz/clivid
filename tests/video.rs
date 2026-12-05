@@ -28,14 +28,14 @@ fn make_video(name: &str) -> Option<PathBuf> {
 }
 
 fn opts(mode: Mode) -> EncodeOptions {
-	EncodeOptions { mode, max_cols: 40, max_rows: 12, ..Default::default() }
+	EncodeOptions::default().mode(mode).max_cols(40).max_rows(12)
 }
 
 #[test]
 fn encodes_mp4_at_requested_fps() {
 	let Some(path) = make_video("clivid-test.mp4") else { return };
 	let o = opts(Mode::HalfBlock);
-	let video_opts = source::VideoOptions { fps: 5.0, ..Default::default() };
+	let video_opts = source::VideoOptions::default().fps(5.0);
 	let frames = source::load_auto(&path, &o, &video_opts).unwrap();
 
 	assert_eq!(frames.len(), 5);
@@ -56,18 +56,18 @@ fn encodes_mp4_at_requested_fps() {
 #[test]
 fn start_and_duration_trim_the_video() {
 	let Some(path) = make_video("clivid-trim.mp4") else { return };
-	let video_opts = source::VideoOptions { fps: 10.0, start: Some(0.5), duration: Some(0.3) };
+	let video_opts = source::VideoOptions::default().fps(10.0).start(0.5).duration(0.3);
 	let frames = source::load_auto(&path, &opts(Mode::Braille), &video_opts).unwrap();
 	assert_eq!(frames.len(), 3);
 
-	let past_end = source::VideoOptions { start: Some(30.0), ..Default::default() };
+	let past_end = source::VideoOptions::default().start(30.0);
 	assert!(source::load_auto(&path, &opts(Mode::Braille), &past_end).is_err());
 }
 
 #[test]
 fn fractional_fps_delays_do_not_drift() {
 	let Some(path) = make_video("clivid-fps.mp4") else { return };
-	let video_opts = source::VideoOptions { fps: 3.0, ..Default::default() };
+	let video_opts = source::VideoOptions::default().fps(3.0);
 	let frames = source::load_auto(&path, &opts(Mode::HalfBlock), &video_opts).unwrap();
 	let total: u32 = frames.iter().map(|(_, d)| *d as u32).sum();
 	// 3 frames of 333.33ms: delays are 333, 334, 333 and sum exactly.
@@ -87,6 +87,6 @@ fn bad_inputs_report_clear_errors() {
 	let err = source::load_auto(&junk, &o, &Default::default()).unwrap_err();
 	assert!(err.to_string().starts_with("ffmpeg:"), "{err}");
 
-	let bad_fps = source::VideoOptions { fps: 0.0, ..Default::default() };
+	let bad_fps = source::VideoOptions::default().fps(0.0);
 	assert!(source::load_video(&junk, &bad_fps, Some((8, 8))).is_err());
 }

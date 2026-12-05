@@ -254,20 +254,22 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			start,
 			duration,
 		} => {
-			let opts = EncodeOptions {
-				mode: mode.into(),
-				max_cols: cols,
-				max_rows: rows,
-				colors,
-				keyframe_interval,
-				loops,
-				lz4,
-				dither,
-				threshold,
-				invert,
-				..Default::default()
-			};
-			let frames = source::load_auto(&input, &opts, &VideoOptions { fps, start, duration })?;
+			let opts = EncodeOptions::default()
+				.mode(mode.into())
+				.max_cols(cols)
+				.max_rows(rows)
+				.colors(colors)
+				.keyframe_interval(keyframe_interval)
+				.loops(loops)
+				.lz4(lz4)
+				.dither(dither)
+				.threshold(threshold)
+				.invert(invert);
+			// The CLI already holds optional values, so it sets these fields directly.
+			let mut video_opts = VideoOptions::default().fps(fps);
+			video_opts.start = start;
+			video_opts.duration = duration;
+			let frames = source::load_auto(&input, &opts, &video_opts)?;
 			eprintln!("read {} frame{}", frames.len(), if frames.len() == 1 { "" } else { "s" });
 			let bytes = clivid::encode::encode(&frames, &opts)?;
 			std::fs::write(&output, &bytes)?;
@@ -285,9 +287,13 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 				(None, Some(duration)) => Some(seconds_to_ms("duration", duration)?),
 				(None, None) => None,
 			};
-			let playback =
-				PlaybackOptions { loops, start: Duration::from_millis(from), duration: length.map(Duration::from_millis), speed, max_fps };
-			clivid::player::term::play(&video, &PlayOptions { playback, depth: colors, inline })?;
+			let mut playback = PlaybackOptions::default().start(Duration::from_millis(from)).speed(speed);
+			playback.loops = loops;
+			playback.duration = length.map(Duration::from_millis);
+			playback.max_fps = max_fps;
+			let mut play_opts = PlayOptions::default().playback(playback).inline(inline);
+			play_opts.depth = colors;
+			clivid::player::term::play(&video, &play_opts)?;
 		}
 		Command::Edit {
 			input,
@@ -342,7 +348,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 				clip.crop(x, y, cols, rows)?;
 			}
 			if cols.is_some() || rows.is_some() {
-				let opts = EncodeOptions { dither, threshold, invert, ..Default::default() };
+				let opts = EncodeOptions::default().dither(dither).threshold(threshold).invert(invert);
 				clivid::encode::resize(&mut clip, cols.unwrap_or(u16::MAX), rows.unwrap_or(u16::MAX), &opts);
 			}
 			if let Some(loops) = loops {
@@ -356,7 +362,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 			} else {
 				video.is_compressed()
 			};
-			let out = clip.to_bytes(&WriteOptions { keyframe_interval, lz4 })?;
+			let out = clip.to_bytes(&WriteOptions::default().keyframe_interval(keyframe_interval).lz4(lz4))?;
 			std::fs::write(&output, &out)?;
 			eprintln!(
 				"wrote {} ({} bytes): {} frame{}, {:.2}s, {}x{} cells",

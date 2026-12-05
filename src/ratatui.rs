@@ -40,6 +40,7 @@ impl VideoWidget {
 		Self::with_depth(video, ColorDepth::detect())
 	}
 
+	/// Use a given color depth instead of detecting one.
 	pub fn with_depth(video: &Video<'_>, depth: ColorDepth) -> Self {
 		let header = video.header();
 		Self { painter: Painter::new(video, depth), cols: header.cols, rows: header.rows }

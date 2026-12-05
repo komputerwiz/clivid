@@ -11,14 +11,20 @@ use crate::{Cell, Clip, Error, Mode, Rgb, Writer};
 use image::{RgbImage, RgbaImage, imageops::FilterType};
 use palette::{Quantizer, median_cut};
 
+/// Settings for [`encode`]. Build one with [`Default`] and the setter methods.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct EncodeOptions {
+	/// How cells are drawn.
+	/// The render mode.
 	pub mode: Mode,
 	/// Maximum output size in terminal cells. The image keeps its aspect ratio.
 	pub max_cols: u16,
+	/// See `max_cols`.
 	pub max_rows: u16,
 	/// Palette size, 2..=256.
 	pub colors: u16,
+	/// Frames between forced key frames.
 	pub keyframe_interval: u32,
 	/// Delay for frames that don't carry their own.
 	pub default_delay_ms: u16,
@@ -32,6 +38,22 @@ pub struct EncodeOptions {
 	pub threshold: u8,
 	/// Braille: light dark pixels instead of bright ones. Ascii: reverse the ramp.
 	pub invert: bool,
+}
+
+impl EncodeOptions {
+	setters! {
+		set mode: Mode,
+		set max_cols: u16,
+		set max_rows: u16,
+		set colors: u16,
+		set keyframe_interval: u32,
+		set default_delay_ms: u16,
+		set loops: u16,
+		set lz4: bool,
+		set dither: Dither,
+		set threshold: u8,
+		set invert: bool,
+	}
 }
 
 impl Default for EncodeOptions {
@@ -171,7 +193,7 @@ fn fit(width: u32, height: u32, opts: &EncodeOptions) -> (u32, u32) {
 
 /// Pixel size an image of `width x height` is encoded at; useful for asking a video
 /// decoder to scale frames up front instead of decoding at full size.
-pub fn pixel_size(width: u32, height: u32, opts: &EncodeOptions) -> (u32, u32) {
+pub(crate) fn pixel_size(width: u32, height: u32, opts: &EncodeOptions) -> (u32, u32) {
 	let (cols, rows) = fit(width, height, opts);
 	let (ppx, ppy) = opts.mode.pixels_per_cell();
 	(cols * ppx, rows * ppy)

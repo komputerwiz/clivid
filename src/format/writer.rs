@@ -16,6 +16,8 @@ pub struct Writer {
 }
 
 impl Writer {
+	/// Start a file of the given size. The palette has at most 256 entries and every frame's cells
+	/// index into it.
 	pub fn new(mode: Mode, cols: u16, rows: u16, palette: Vec<Rgb>, default_delay_ms: u16) -> Result<Self> {
 		if palette.len() > 256 {
 			return Err(Error::PaletteTooLarge(palette.len()));
@@ -32,6 +34,7 @@ impl Writer {
 		})
 	}
 
+	/// Frames between forced key frames (at least 1; the default is 60).
 	pub fn keyframe_interval(mut self, frames: u32) -> Self {
 		self.keyframe_interval = frames.max(1);
 		self
@@ -48,6 +51,7 @@ impl Writer {
 		self
 	}
 
+	/// Times to play, stored in the header as a default; 0 means forever.
 	pub fn loop_count(mut self, loops: u16) -> Self {
 		self.header.loop_count = loops;
 		self
@@ -91,6 +95,7 @@ impl Writer {
 		Ok(())
 	}
 
+	/// Finish the file and return its bytes.
 	pub fn finish(self) -> Vec<u8> {
 		let Writer { mut header, palette, frames, lz4, planar, .. } = self;
 		if planar {

@@ -105,7 +105,7 @@ fn pause_and_restart() {
 	p.tick(&video, MS(1000)).unwrap();
 	assert!(p.is_finished());
 
-	p.restart(&video).unwrap();
+	p.restart();
 	assert!(!p.is_finished());
 	assert_eq!((p.frame_index(), glyph(&p)), (0, 1));
 	p.tick(&video, MS(100)).unwrap();
@@ -384,7 +384,7 @@ fn restart_returns_to_the_start_of_the_range() {
 	assert!(p.is_finished());
 
 	let mut dirty = [false; 4];
-	p.restart_with(&video, |i| dirty[i] = true).unwrap();
+	p.restart_with(|i| dirty[i] = true);
 	assert!(!p.is_finished());
 	assert_eq!((p.frame_index(), p.position()), (4, MS(40)));
 	assert_eq!(p.decoder().cells(), grids[4].as_slice());
