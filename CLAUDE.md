@@ -101,8 +101,8 @@ This is a public library and command line tool, so changes to what users can see
 	1. CI is green on `master`. Run `cargo semver-checks` locally.
 	2. In one release commit: rename "Unreleased" in `CHANGELOG.md` to the version and date, and set the version in both manifests (and the `clivid` dependency version in `clivid-macros/Cargo.toml`). Update the README if it names a version.
 	3. `cargo publish --dry-run` for `clivid`. The `clivid-macros` dry run only passes once the matching `clivid` is on crates.io.
-	4. `cargo publish`, then `cargo publish -p clivid-macros` (wait a minute if the index has not caught up).
-	5. `git tag vX.Y.Z` and push the commit and the tag.
+	4. Push `master`, wait for CI, then `git tag vX.Y.Z` and `git push origin vX.Y.Z`. `.github/workflows/release.yml` checks the tag against both manifests and the changelog, runs the tests, publishes `clivid` then `clivid-macros` through crates.io Trusted Publishing (no stored token), and creates the GitHub Release from the changelog section. It skips a crate that is already published, so a failed run can be re-run.
+	5. Publishing by hand (`cargo publish`, then `cargo publish -p clivid-macros`) is only a fallback, for example if Trusted Publishing is broken. The Trusted Publisher settings on crates.io name the repository and `release.yml`; renaming that file means updating them for both crates.
 	6. A published version cannot be deleted or reused, only yanked, so a mistake means a new patch release.
 - **Checking.** Once there is a first release, `cargo semver-checks` runs in CI against the last published version; run it locally before each release too.
 
