@@ -101,7 +101,7 @@ This is a public library and command line tool, so changes to what users can see
 
 ### Criteria for 1.0.0
 
-The open work is tracked in `TODO.md`. 1.0 promises that nothing breaks until 2.0, so wait until all of these hold:
+1.0 promises that nothing breaks until 2.0, so wait until all of these hold:
 
 1. A 0.x release is on crates.io and the ratatui project has shipped the easter egg with it, so the API has met a real consumer.
 2. The format is frozen: golden `.cvid` files (each mode, with and without LZ4) are committed under `tests/` and must keep parsing to known cells, and the format description in `src/format/mod.rs` and the README is complete.
