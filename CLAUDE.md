@@ -88,7 +88,7 @@ examples/           ratatui_egg.rs and its embedded sample asset
 
 ## Versioning
 
-This is a public library and command line tool, so changes to what users can see need more care than they would in a private crate. Release 0.1.1 is prepared in the history but not yet published or tagged; both manifests say 0.1.1. There are two separate version numbers: the crate version (semver) and the `.cvid` format version byte.
+This is a public library and command line tool, so changes to what users can see need more care than they would in a private crate. Release 0.1.1 is published on crates.io and tagged `v0.1.1`; the manifests say the version of the last release until the next release commit changes them. There are two separate version numbers: the crate version (semver) and the `.cvid` format version byte.
 
 - **What counts as public.** Everything `pub` in the library, the CLI's options, defaults and exit codes, the cargo feature names, and the file format. A change to any of them is a breaking change unless it only adds something.
 - **Option structs.** `EncodeOptions`, `PlaybackOptions`, `PlayOptions`, `WriteOptions`, `VideoOptions`, `Header`, `Clip` and `ClipFrame` are `#[non_exhaustive]`, so adding a field is not breaking. Outside the crate they cannot be built with a struct literal (not even with `..Default::default()`); use `Default` plus the setters (made by the `setters!` macro in `lib.rs`), `Clip::new` and `ClipFrame::new`, or assign the public fields. A new field needs a setter and a default that keeps the old behavior.
@@ -97,6 +97,13 @@ This is a public library and command line tool, so changes to what users can see
 - **Dependencies in the public API.** `VideoWidget` uses `ratatui-core` types, and that coupling is accepted: moving to a new `ratatui-core` major version is a breaking change for us (a minor release before 1.0, a major one after). Raising `rust-version` (1.89, written down in the README under "Versioning") is also treated as breaking before 1.0 and as a minor release after.
 - **Both crates move together.** `clivid-macros` depends on `clivid` by version. Release them in the same step with matching numbers.
 - **Releases are deliberate.** Do not change a version number in a feature commit. Cut a release in its own commit, tag it `vX.Y.Z`, and keep `CHANGELOG.md` up to date: breaking changes first, new entries under "Unreleased" in the commit that makes them, renamed to the version in the release commit. Before 1.0, a breaking change bumps the minor number (0.1 to 0.2); do not hide one in a patch release.
+- **Release steps.** Tags are made on `master`; there is no separate release branch.
+	1. CI is green on `master`. Run `cargo semver-checks` locally.
+	2. In one release commit: rename "Unreleased" in `CHANGELOG.md` to the version and date, and set the version in both manifests (and the `clivid` dependency version in `clivid-macros/Cargo.toml`). Update the README if it names a version.
+	3. `cargo publish --dry-run` for `clivid`. The `clivid-macros` dry run only passes once the matching `clivid` is on crates.io.
+	4. `cargo publish`, then `cargo publish -p clivid-macros` (wait a minute if the index has not caught up).
+	5. `git tag vX.Y.Z` and push the commit and the tag.
+	6. A published version cannot be deleted or reused, only yanked, so a mistake means a new patch release.
 - **Checking.** Once there is a first release, `cargo semver-checks` runs in CI against the last published version; run it locally before each release too.
 
 ### Criteria for 1.0.0
