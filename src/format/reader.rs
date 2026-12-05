@@ -99,13 +99,7 @@ impl<'a> Video<'a> {
 	/// Iterate over the frames from the first. Each is a [`Result`], since the data is only
 	/// checked as it is read.
 	pub fn frames(&self) -> Frames<'_> {
-		Frames {
-			rest: &self.frames,
-			total: self.frames.len(),
-			planar: self.header.flags & FLAG_PLANAR != 0,
-			remaining: self.header.frame_count,
-			default_delay_ms: self.header.default_delay_ms,
-		}
+		self.frames_from(FrameCursor { offset: 0, remaining: self.header.frame_count })
 	}
 
 	/// Resume iteration at a position saved with [`Frames::cursor`].
