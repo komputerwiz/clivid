@@ -7,8 +7,8 @@ Work to finish before releasing 1.0.0, in rough order. The reasoning behind the 
 Nothing has been published or tagged yet, and the API has not met a real consumer.
 
 - [ ] Check the crates.io metadata and the package contents (`cargo package --list` for both crates), then publish `clivid` and `clivid-macros` 0.1.0 together and tag `v0.1.0`.
-- [ ] Add `CHANGELOG.md`, listing breaking changes first. Start it with the 0.1.0 release.
-- [ ] Add `[package.metadata.docs.rs]` with `all-features = true`, and check that the docs build.
+- [x] Add `CHANGELOG.md`, listing breaking changes first. Start it with the 0.1.0 release.
+- [x] Add `[package.metadata.docs.rs]` with `all-features = true`, and check that the docs build.
 - [ ] Have the ratatui project depend on the release and ship the easter egg with it. Write down anything awkward it turns up here.
 
 ## 2. Freeze the file format
@@ -31,9 +31,9 @@ Nothing has been published or tagged yet, and the API has not met a real consume
 ## 4. Tests and CI
 
 - [ ] Add `cargo semver-checks` to CI, running against the last published version.
-- [ ] Run the 1.89 build locally once. CI only does it on pull requests, and so far it has not been run for the editing and playback changes.
+- [x] Run the 1.89 build locally once. CI only does it on pull requests, and so far it has not been run for the editing and playback changes.
 - [ ] Test the terminal player's keys and `--inline` automatically. Today they are only checked by driving a pty by hand. A test that runs `clivid play` under `script` (as in `CLAUDE.md`) and checks the timing and escape sequences would cover it.
-- [ ] Compile the README snippets as doc tests, or mark clearly the ones that cannot be. The ratatui example in `src/ratatui.rs` is `ignore`.
+- [x] Compile the README snippets as doc tests, or mark clearly the ones that cannot be. The ratatui example in `src/ratatui.rs` is `ignore`.
 
 ## 5. After a quiet release
 

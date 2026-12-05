@@ -1,15 +1,24 @@
 //! A [ratatui](https://ratatui.rs) widget that plays a video inside a TUI.
 //!
-//! ```ignore
-//! static EGG: &[u8] = include_bytes!("egg.cvid");
-//!
-//! let video = clivid::Video::parse(EGG)?;
-//! let widget = clivid::ratatui::VideoWidget::new(&video);
-//! let mut playback = clivid::Playback::new(&video)?;
+//! ```
+//! # use clivid::{Playback, Video, ratatui::VideoWidget};
+//! # use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+//! # use std::time::Instant;
+//! # static EGG: &[u8] = include_bytes!("../examples/assets/egg.cvid");
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+//! # let area = Rect::new(0, 0, 80, 24);
+//! # let last_frame = Instant::now();
+//! // EGG holds the bytes of a .cvid file, for example from `include_bytes!`.
+//! let video = Video::parse(EGG)?;
+//! let widget = VideoWidget::new(&video);
+//! let mut playback = Playback::new(&video)?;
 //!
 //! // Each pass through the draw loop:
 //! playback.tick(&video, last_frame.elapsed())?;
 //! terminal.draw(|frame| frame.render_stateful_widget(&widget, area, &mut playback))?;
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! This is built on `ratatui-core` 0.1, the version shared with `ratatui` 0.30. For another

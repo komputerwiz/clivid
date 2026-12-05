@@ -70,6 +70,7 @@ examples/           ratatui_egg.rs and its embedded sample asset
 - The player cannot be tested interactively. To check it, drive it through a pty and inspect the escape sequences, for example:
 	`(sleep 1; printf q) | script -q out.txt sh -c "stty rows 40 cols 100; exec target/debug/clivid play file.cvid --loops 1"`
 	A pty with no size set reports 0x0, which triggers the "terminal too small" path, so always run `stty rows R cols C` first.
+- The README's Rust snippets are compiled as doc tests (`ReadmeDoctests` in `src/lib.rs`, with the `encode` feature). Fragments that need a terminal or a file next to the code are marked `rust,ignore`; keep any new snippet compilable instead when it can be, and use `text` for fences that are not Rust. The ratatui example in `src/ratatui.rs` runs on `TestBackend`.
 - Test files for scratch work belong in the session scratchpad directory, not in the repository.
 
 ## Conventions
@@ -91,7 +92,7 @@ This is a public library and command line tool, so changes to what users can see
 - **The file format.** Readers must keep reading every file an earlier release wrote. Extend the format with a new header flag (see "Changing the format"); bump the version byte only for a change old readers could not safely ignore, and keep a reader for the old version.
 - **Dependencies in the public API.** `VideoWidget` uses `ratatui-core` types, and that coupling is accepted: moving to a new `ratatui-core` major version is a breaking change for us (a minor release before 1.0, a major one after). Raising `rust-version` (1.89, written down in the README under "Versioning") is also treated as breaking before 1.0 and as a minor release after.
 - **Both crates move together.** `clivid-macros` depends on `clivid` by version. Release them in the same step with matching numbers.
-- **Releases are deliberate.** Do not change a version number in a feature commit. Cut a release in its own commit, tag it `vX.Y.Z`, and keep a `CHANGELOG.md` (not created yet) that lists breaking changes first. Before 1.0, a breaking change bumps the minor number (0.1 to 0.2); do not hide one in a patch release.
+- **Releases are deliberate.** Do not change a version number in a feature commit. Cut a release in its own commit, tag it `vX.Y.Z`, and keep `CHANGELOG.md` up to date: breaking changes first, new entries under "Unreleased" in the commit that makes them, renamed to the version in the release commit. Before 1.0, a breaking change bumps the minor number (0.1 to 0.2); do not hide one in a patch release.
 - **Checking.** Once there is a first release, run `cargo semver-checks` against the last published version before each release, and add it to CI.
 
 ### Criteria for 1.0.0

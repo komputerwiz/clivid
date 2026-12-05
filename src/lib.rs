@@ -26,6 +26,13 @@ macro_rules! setters {
 	};
 }
 
+// The README's Rust snippets that can compile are checked as doc tests. The ones that need a
+// terminal or a file next to the code are marked `rust,ignore`; `examples/ratatui_egg.rs` and the
+// doc test in `src/ratatui.rs` cover what they show.
+#[cfg(all(doctest, feature = "encode"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 pub mod cell;
 pub mod color;
 pub mod edit;

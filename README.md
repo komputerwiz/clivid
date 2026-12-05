@@ -58,7 +58,7 @@ If glyphs show up as empty boxes, your font lacks them. Use `half` or `quadrant`
 
 ## Command line
 
-```
+```text
 clivid encode <INPUT> -o <OUTPUT> [options]
 clivid edit <INPUT> -o <OUTPUT> [options]
 clivid play <FILE> [options]
@@ -128,7 +128,7 @@ clivid = { path = "../clivid", features = ["ratatui"] }
 
 The `ratatui` feature provides a stateful widget. It is built on `ratatui-core` 0.1, the version shared with `ratatui` 0.30.
 
-```rust
+```rust,ignore
 static EGG: &[u8] = include_bytes!("egg.cvid");
 
 let video = clivid::Video::parse(EGG)?;
@@ -185,7 +185,7 @@ clivid = { path = "../clivid", features = ["ratatui"] }
 clivid-macros = { path = "../clivid/clivid-macros" }
 ```
 
-```rust
+```rust,ignore
 static EGG: &[u8] = clivid_macros::include_video!(
 	"assets/egg.mp4",
 	mode = "octant",
@@ -250,7 +250,7 @@ A compressed file is decompressed once when it is parsed, so it uses memory for 
 
 All integers are little endian.
 
-```
+```text
 Header (21 bytes)
 	magic "CVID", version u8 (1), mode u8, cols u16, rows u16, frame_count u32,
 	default_delay_ms u16, loop_count u16 (0 = forever), palette_len u16, flags u8

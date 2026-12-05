@@ -11,6 +11,9 @@ rust-version = "1.89"
 exclude = ["/CLAUDE.md", "/TODO.md", "/.github", "/.editorconfig"]
 repository = "https://github.com/komputerwiz/clivid"
 
+[package.metadata.docs.rs]
+all-features = true
+
 [workspace]
 members = ["clivid-macros"]
 
