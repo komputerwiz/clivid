@@ -1,6 +1,6 @@
 [package]
 name = "clivid-macros"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Compile-time video embedding for clivid"
 license = "MIT OR Apache-2.0"
@@ -14,4 +14,4 @@ repository = "https://github.com/komputerwiz/clivid"
 proc-macro = true
 
 [dependencies]
-clivid = { version = "0.1.0", path = "..", features = ["encode", "lz4"] }
+clivid = { version = "0.1.1", path = "..", features = ["encode", "lz4"] }

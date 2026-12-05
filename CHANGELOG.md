@@ -4,7 +4,7 @@ All notable changes are listed here, breaking changes first. Before 1.0 a breaki
 
 ## Unreleased
 
-## 0.1.1
+## 0.1.1 - 2026-12-05
 
 The first published release (0.1.0 was never published). There are no earlier releases to break.
 
