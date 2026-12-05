@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use clivid::{
 	Clip, ColorDepth, FrameKind, Mode, PlaybackOptions, Video,
 	edit::WriteOptions,
@@ -8,7 +8,7 @@ use clivid::{
 	},
 	player::term::PlayOptions,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::str::FromStr;
 use std::time::Duration;
@@ -79,148 +79,160 @@ fn seconds_to_ms(name: &str, seconds: f64) -> Result<u64, String> {
 	Ok((seconds * 1000.0).round() as u64)
 }
 
+// The arguments of `clivid encode`.
+#[derive(Args)]
+struct EncodeArgs {
+	input: PathBuf,
+	#[arg(short, long)]
+	output: PathBuf,
+	/// Maximum width in terminal columns
+	#[arg(long, default_value_t = 80)]
+	cols: u16,
+	/// Maximum height in terminal rows
+	#[arg(long, default_value_t = 24)]
+	rows: u16,
+	/// Palette size (2-256)
+	#[arg(long, default_value_t = 256)]
+	colors: u16,
+	/// Frames between forced key frames
+	#[arg(long, default_value_t = 60)]
+	keyframe_interval: u32,
+	/// Times the video should play by default (0 = forever)
+	#[arg(long, default_value_t = 0)]
+	loops: u16,
+	/// Compress the frames with LZ4 (the player and any embedding app need clivid's `lz4` feature)
+	#[arg(long)]
+	lz4: bool,
+	/// How to draw each cell
+	#[arg(long, value_enum, default_value = "half")]
+	mode: ModeArg,
+	/// Braille only: none, floyd-steinberg, stucki, atkinson, jjn, burkes, sierra, sierra-2, sierra-lite, fan
+	#[arg(long, default_value = "floyd-steinberg")]
+	dither: Dither,
+	/// Braille only: brightness (0-255) above which a dot is lit
+	#[arg(long, default_value_t = 127)]
+	threshold: u8,
+	/// Braille: light dark pixels instead of bright ones. Ascii: reverse the ramp
+	#[arg(long)]
+	invert: bool,
+	/// Video only: frames per second to sample
+	#[arg(long, default_value_t = 10.0)]
+	fps: f64,
+	/// Video only: seconds to skip at the start
+	#[arg(long)]
+	start: Option<f64>,
+	/// Video only: seconds to encode
+	#[arg(long)]
+	duration: Option<f64>,
+}
+
+// The arguments of `clivid play`.
+#[derive(Args)]
+struct PlayArgs {
+	input: PathBuf,
+	/// Number of times to play (0 = forever); defaults to the file's setting
+	#[arg(long)]
+	loops: Option<u16>,
+	/// Color depth: truecolor, 256, 16 or mono (default: detect from the environment)
+	#[arg(long)]
+	colors: Option<ColorDepth>,
+	/// Seconds into the video at which to start
+	#[arg(long)]
+	start: Option<f64>,
+	/// Seconds to play, counted from --start
+	#[arg(long, conflicts_with = "end")]
+	duration: Option<f64>,
+	/// Second at which to stop
+	#[arg(long)]
+	end: Option<f64>,
+	/// Play this many times as fast (0.5 is half speed)
+	#[arg(long, default_value_t = 1.0)]
+	speed: f64,
+	/// Redraw at most this many times per second, for slow terminals; timing is unaffected
+	#[arg(long)]
+	max_fps: Option<f64>,
+	/// Draw in place below the prompt instead of full-screen, and leave the last frame there
+	#[arg(long)]
+	inline: bool,
+}
+
+// The arguments of `clivid edit`.
+#[derive(Args)]
+struct EditArgs {
+	input: PathBuf,
+	#[arg(short, long)]
+	output: PathBuf,
+	/// Seconds to cut from the start
+	#[arg(long, conflicts_with_all = ["start_frame", "frame_count"])]
+	start: Option<f64>,
+	/// Second at which to stop
+	#[arg(long, conflicts_with_all = ["duration", "start_frame", "frame_count"])]
+	end: Option<f64>,
+	/// Seconds to keep, counted from --start
+	#[arg(long, conflicts_with_all = ["start_frame", "frame_count"])]
+	duration: Option<f64>,
+	/// Index of the first frame to keep (0 is the first)
+	#[arg(long)]
+	start_frame: Option<usize>,
+	/// Number of frames to keep
+	#[arg(long)]
+	frame_count: Option<usize>,
+	/// Play this many times as fast (0.5 is half speed)
+	#[arg(long)]
+	speed: Option<f64>,
+	/// Drop frames to show at most this many per second; the duration stays the same
+	#[arg(long)]
+	fps: Option<f64>,
+	/// Keep a block of cells, as COLSxROWS+X+Y (for example 40x12+5+2)
+	#[arg(long)]
+	crop: Option<CropArg>,
+	/// Resize to fit this many columns, keeping the aspect ratio
+	#[arg(long)]
+	cols: Option<u16>,
+	/// Resize to fit this many rows, keeping the aspect ratio
+	#[arg(long)]
+	rows: Option<u16>,
+	/// Resizing braille: error diffusion, as for encode (use what the file was encoded with)
+	#[arg(long, default_value = "floyd-steinberg")]
+	dither: Dither,
+	/// Resizing braille: brightness (0-255) above which a dot is lit
+	#[arg(long, default_value_t = 127)]
+	threshold: u8,
+	/// Resizing braille or ascii: use the same setting the file was encoded with
+	#[arg(long)]
+	invert: bool,
+	/// Times the video should play by default (0 = forever)
+	#[arg(long)]
+	loops: Option<u16>,
+	/// Compress the frames with LZ4 (default: as the input)
+	#[arg(long, conflicts_with = "no_lz4")]
+	lz4: bool,
+	/// Store the frames uncompressed (default: as the input)
+	#[arg(long)]
+	no_lz4: bool,
+	/// Frames between forced key frames
+	#[arg(long, default_value_t = 60)]
+	keyframe_interval: u32,
+}
+
 #[derive(Subcommand)]
 enum Command {
 	/// Convert an image, animated GIF or video (needs ffmpeg) into a .cvid file
-	Encode {
-		input: PathBuf,
-		#[arg(short, long)]
-		output: PathBuf,
-		/// Maximum width in terminal columns
-		#[arg(long, default_value_t = 80)]
-		cols: u16,
-		/// Maximum height in terminal rows
-		#[arg(long, default_value_t = 24)]
-		rows: u16,
-		/// Palette size (2-256)
-		#[arg(long, default_value_t = 256)]
-		colors: u16,
-		/// Frames between forced key frames
-		#[arg(long, default_value_t = 60)]
-		keyframe_interval: u32,
-		/// Times the video should play by default (0 = forever)
-		#[arg(long, default_value_t = 0)]
-		loops: u16,
-		/// Compress the frames with LZ4 (the player and any embedding app need clivid's `lz4` feature)
-		#[arg(long)]
-		lz4: bool,
-		/// How to draw each cell
-		#[arg(long, value_enum, default_value = "half")]
-		mode: ModeArg,
-		/// Braille only: none, floyd-steinberg, stucki, atkinson, jjn, burkes, sierra, sierra-2, sierra-lite, fan
-		#[arg(long, default_value = "floyd-steinberg")]
-		dither: Dither,
-		/// Braille only: brightness (0-255) above which a dot is lit
-		#[arg(long, default_value_t = 127)]
-		threshold: u8,
-		/// Braille: light dark pixels instead of bright ones. Ascii: reverse the ramp
-		#[arg(long)]
-		invert: bool,
-		/// Video only: frames per second to sample
-		#[arg(long, default_value_t = 10.0)]
-		fps: f64,
-		/// Video only: seconds to skip at the start
-		#[arg(long)]
-		start: Option<f64>,
-		/// Video only: seconds to encode
-		#[arg(long)]
-		duration: Option<f64>,
-	},
+	Encode(EncodeArgs),
 	/// Play a .cvid file full-screen
 	///
 	/// Keys: q, Esc or Ctrl-C quit; space pauses; Left and Right seek 5 seconds; + and - change
 	/// the speed; 0 resets the speed; r restarts. --start and --duration (or --end) choose a
 	/// range, and loops repeat just that range. Times are on the video's own timeline, before
 	/// --speed is applied. None of these options change the file.
-	Play {
-		input: PathBuf,
-		/// Number of times to play (0 = forever); defaults to the file's setting
-		#[arg(long)]
-		loops: Option<u16>,
-		/// Color depth: truecolor, 256, 16 or mono (default: detect from the environment)
-		#[arg(long)]
-		colors: Option<ColorDepth>,
-		/// Seconds into the video at which to start
-		#[arg(long)]
-		start: Option<f64>,
-		/// Seconds to play, counted from --start
-		#[arg(long, conflicts_with = "end")]
-		duration: Option<f64>,
-		/// Second at which to stop
-		#[arg(long)]
-		end: Option<f64>,
-		/// Play this many times as fast (0.5 is half speed)
-		#[arg(long, default_value_t = 1.0)]
-		speed: f64,
-		/// Redraw at most this many times per second, for slow terminals; timing is unaffected
-		#[arg(long)]
-		max_fps: Option<f64>,
-		/// Draw in place below the prompt instead of full-screen, and leave the last frame there
-		#[arg(long)]
-		inline: bool,
-	},
+	Play(PlayArgs),
 	/// Change an existing .cvid file: trim, retime, crop, resize, set loops
 	///
 	/// Edits are applied in this order whatever order they are given: trim (--start, --end,
 	/// --duration, --start-frame, --frame-count; all on the original timeline), --speed,
 	/// --fps, --crop, resize (--cols, --rows), --loops. The frames are rewritten, so the
 	/// output may differ in size from the input even when only the loop count changes.
-	Edit {
-		input: PathBuf,
-		#[arg(short, long)]
-		output: PathBuf,
-		/// Seconds to cut from the start
-		#[arg(long, conflicts_with_all = ["start_frame", "frame_count"])]
-		start: Option<f64>,
-		/// Second at which to stop
-		#[arg(long, conflicts_with_all = ["duration", "start_frame", "frame_count"])]
-		end: Option<f64>,
-		/// Seconds to keep, counted from --start
-		#[arg(long, conflicts_with_all = ["start_frame", "frame_count"])]
-		duration: Option<f64>,
-		/// Index of the first frame to keep (0 is the first)
-		#[arg(long)]
-		start_frame: Option<usize>,
-		/// Number of frames to keep
-		#[arg(long)]
-		frame_count: Option<usize>,
-		/// Play this many times as fast (0.5 is half speed)
-		#[arg(long)]
-		speed: Option<f64>,
-		/// Drop frames to show at most this many per second; the duration stays the same
-		#[arg(long)]
-		fps: Option<f64>,
-		/// Keep a block of cells, as COLSxROWS+X+Y (for example 40x12+5+2)
-		#[arg(long)]
-		crop: Option<CropArg>,
-		/// Resize to fit this many columns, keeping the aspect ratio
-		#[arg(long)]
-		cols: Option<u16>,
-		/// Resize to fit this many rows, keeping the aspect ratio
-		#[arg(long)]
-		rows: Option<u16>,
-		/// Resizing braille: error diffusion, as for encode (use what the file was encoded with)
-		#[arg(long, default_value = "floyd-steinberg")]
-		dither: Dither,
-		/// Resizing braille: brightness (0-255) above which a dot is lit
-		#[arg(long, default_value_t = 127)]
-		threshold: u8,
-		/// Resizing braille or ascii: use the same setting the file was encoded with
-		#[arg(long)]
-		invert: bool,
-		/// Times the video should play by default (0 = forever)
-		#[arg(long)]
-		loops: Option<u16>,
-		/// Compress the frames with LZ4 (default: as the input)
-		#[arg(long, conflicts_with = "no_lz4")]
-		lz4: bool,
-		/// Store the frames uncompressed (default: as the input)
-		#[arg(long)]
-		no_lz4: bool,
-		/// Frames between forced key frames
-		#[arg(long, default_value_t = 60)]
-		keyframe_interval: u32,
-	},
+	Edit(EditArgs),
 	/// Print information about a .cvid file
 	Info { input: PathBuf },
 }
@@ -233,6 +245,60 @@ fn main() -> ExitCode {
 			ExitCode::FAILURE
 		}
 	}
+}
+
+fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
+	match cli.command {
+		Command::Encode(args) => run_encode(args),
+		Command::Play(args) => run_play(args),
+		Command::Edit(args) => run_edit(args),
+		Command::Info { input } => run_info(&input),
+	}
+}
+
+fn run_encode(args: EncodeArgs) -> Result<(), Box<dyn std::error::Error>> {
+	let EncodeArgs {
+		input,
+		output,
+		cols,
+		rows,
+		colors,
+		keyframe_interval,
+		loops,
+		lz4,
+		mode,
+		dither,
+		threshold,
+		invert,
+		fps,
+		start,
+		duration,
+	} = args;
+	let opts = EncodeOptions::default()
+		.mode(mode.into())
+		.max_cols(cols)
+		.max_rows(rows)
+		.colors(colors)
+		.keyframe_interval(keyframe_interval)
+		.loops(loops)
+		.lz4(lz4)
+		.dither(dither)
+		.threshold(threshold)
+		.invert(invert);
+	// The CLI already holds optional values, so it sets these fields directly.
+	let mut video_opts = VideoOptions::default().fps(fps);
+	video_opts.start = start;
+	video_opts.duration = duration;
+	let (bytes, frames) = if source::is_image(&input)? {
+		let frames = source::load_auto(&input, &opts, &video_opts)?;
+		(clivid::encode::encode(&frames, &opts)?, frames.len())
+	} else {
+		encode_video(&input, &opts, &video_opts)?
+	};
+	eprintln!("read {frames} frame{}", if frames == 1 { "" } else { "s" });
+	std::fs::write(&output, &bytes)?;
+	eprintln!("wrote {} ({} bytes)", output.display(), bytes.len());
+	Ok(())
 }
 
 /// Frames kept to choose the palette of a video. Clips this short use every frame.
@@ -297,176 +363,136 @@ fn encode_video(
 	Ok((encoder.finish(), frames))
 }
 
-fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
-	match cli.command {
-		Command::Encode {
-			input,
-			output,
-			cols,
-			rows,
-			colors,
-			keyframe_interval,
-			loops,
-			lz4,
-			mode,
-			dither,
-			threshold,
-			invert,
-			fps,
-			start,
-			duration,
-		} => {
-			let opts = EncodeOptions::default()
-				.mode(mode.into())
-				.max_cols(cols)
-				.max_rows(rows)
-				.colors(colors)
-				.keyframe_interval(keyframe_interval)
-				.loops(loops)
-				.lz4(lz4)
-				.dither(dither)
-				.threshold(threshold)
-				.invert(invert);
-			// The CLI already holds optional values, so it sets these fields directly.
-			let mut video_opts = VideoOptions::default().fps(fps);
-			video_opts.start = start;
-			video_opts.duration = duration;
-			let (bytes, frames) = if source::is_image(&input)? {
-				let frames = source::load_auto(&input, &opts, &video_opts)?;
-				(clivid::encode::encode(&frames, &opts)?, frames.len())
-			} else {
-				encode_video(&input, &opts, &video_opts)?
-			};
-			eprintln!("read {frames} frame{}", if frames == 1 { "" } else { "s" });
-			std::fs::write(&output, &bytes)?;
-			eprintln!("wrote {} ({} bytes)", output.display(), bytes.len());
+fn run_play(args: PlayArgs) -> Result<(), Box<dyn std::error::Error>> {
+	let PlayArgs { input, loops, colors, start, duration, end, speed, max_fps, inline } = args;
+	let bytes = std::fs::read(&input)?;
+	let video = Video::parse(&bytes)?;
+	let from = seconds_to_ms("start", start.unwrap_or(0.0))?;
+	let length = match (end, duration) {
+		(Some(end), _) => {
+			let end = seconds_to_ms("end", end)?;
+			Some(end.checked_sub(from).filter(|&n| n > 0).ok_or("--end must be after --start")?)
 		}
-		Command::Play { input, loops, colors, start, duration, end, speed, max_fps, inline } => {
-			let bytes = std::fs::read(&input)?;
-			let video = Video::parse(&bytes)?;
-			let from = seconds_to_ms("start", start.unwrap_or(0.0))?;
-			let length = match (end, duration) {
-				(Some(end), _) => {
-					let end = seconds_to_ms("end", end)?;
-					Some(end.checked_sub(from).filter(|&n| n > 0).ok_or("--end must be after --start")?)
-				}
-				(None, Some(duration)) => Some(seconds_to_ms("duration", duration)?),
-				(None, None) => None,
-			};
-			let mut playback = PlaybackOptions::default().start(Duration::from_millis(from)).speed(speed);
-			playback.loops = loops;
-			playback.duration = length.map(Duration::from_millis);
-			playback.max_fps = max_fps;
-			let mut play_opts = PlayOptions::default().playback(playback).inline(inline);
-			play_opts.depth = colors;
-			clivid::player::term::play(&video, &play_opts)?;
-		}
-		Command::Edit {
-			input,
-			output,
-			start,
-			end,
-			duration,
-			start_frame,
-			frame_count,
-			speed,
-			fps,
-			crop,
-			cols,
-			rows,
-			dither,
-			threshold,
-			invert,
-			loops,
-			lz4,
-			no_lz4,
-			keyframe_interval,
-		} => {
-			let bytes = std::fs::read(&input)?;
-			let video = Video::parse(&bytes)?;
-			let mut clip = Clip::from_video(&video)?;
-			eprintln!(
-				"read {} frame{}, {:.2}s",
-				clip.frames.len(),
-				if clip.frames.len() == 1 { "" } else { "s" },
-				clip.duration_ms() as f64 / 1000.0
-			);
+		(None, Some(duration)) => Some(seconds_to_ms("duration", duration)?),
+		(None, None) => None,
+	};
+	let mut playback = PlaybackOptions::default().start(Duration::from_millis(from)).speed(speed);
+	playback.loops = loops;
+	playback.duration = length.map(Duration::from_millis);
+	playback.max_fps = max_fps;
+	let mut play_opts = PlayOptions::default().playback(playback).inline(inline);
+	play_opts.depth = colors;
+	clivid::player::term::play(&video, &play_opts)?;
+	Ok(())
+}
 
-			if start.is_some() || end.is_some() || duration.is_some() {
-				let from = seconds_to_ms("start", start.unwrap_or(0.0))?;
-				let to = match (end, duration) {
-					(Some(end), _) => Some(seconds_to_ms("end", end)?),
-					(None, Some(duration)) => Some(from + seconds_to_ms("duration", duration)?),
-					(None, None) => None,
-				};
-				clip.trim_time(from, to)?;
-			}
-			if start_frame.is_some() || frame_count.is_some() {
-				clip.trim_frames(start_frame.unwrap_or(0), frame_count)?;
-			}
-			if let Some(factor) = speed {
-				clip.speed(factor)?;
-			}
-			if let Some(fps) = fps {
-				clip.limit_fps(fps)?;
-			}
-			if let Some(CropArg { cols, rows, x, y }) = crop {
-				clip.crop(x, y, cols, rows)?;
-			}
-			if cols.is_some() || rows.is_some() {
-				let opts = EncodeOptions::default().dither(dither).threshold(threshold).invert(invert);
-				clivid::encode::resize(&mut clip, cols.unwrap_or(u16::MAX), rows.unwrap_or(u16::MAX), &opts);
-			}
-			if let Some(loops) = loops {
-				clip.loop_count = loops;
-			}
+fn run_edit(args: EditArgs) -> Result<(), Box<dyn std::error::Error>> {
+	let EditArgs {
+		input,
+		output,
+		start,
+		end,
+		duration,
+		start_frame,
+		frame_count,
+		speed,
+		fps,
+		crop,
+		cols,
+		rows,
+		dither,
+		threshold,
+		invert,
+		loops,
+		lz4,
+		no_lz4,
+		keyframe_interval,
+	} = args;
+	let bytes = std::fs::read(&input)?;
+	let video = Video::parse(&bytes)?;
+	let mut clip = Clip::from_video(&video)?;
+	eprintln!(
+		"read {} frame{}, {:.2}s",
+		clip.frames.len(),
+		if clip.frames.len() == 1 { "" } else { "s" },
+		clip.duration_ms() as f64 / 1000.0
+	);
 
-			let lz4 = if lz4 {
-				true
-			} else if no_lz4 {
-				false
-			} else {
-				video.is_compressed()
-			};
-			let out = clip.to_bytes(&WriteOptions::default().keyframe_interval(keyframe_interval).lz4(lz4))?;
-			std::fs::write(&output, &out)?;
-			eprintln!(
-				"wrote {} ({} bytes): {} frame{}, {:.2}s, {}x{} cells",
-				output.display(),
-				out.len(),
-				clip.frames.len(),
-				if clip.frames.len() == 1 { "" } else { "s" },
-				clip.duration_ms() as f64 / 1000.0,
-				clip.cols,
-				clip.rows
-			);
-		}
-		Command::Info { input } => {
-			let bytes = std::fs::read(&input)?;
-			let video = Video::parse(&bytes)?;
-			let h = video.header();
-			let (mut keys, mut deltas, mut duration_ms) = (0u32, 0u32, 0u64);
-			for frame in video.frames() {
-				let frame = frame?;
-				match frame.kind {
-					FrameKind::Key => keys += 1,
-					FrameKind::Delta => deltas += 1,
-				}
-				duration_ms += frame.delay_ms as u64;
-			}
-			println!("mode:      {}", h.mode.name());
-			println!("size:      {}x{} cells", h.cols, h.rows);
-			println!("palette:   {} colors", video.palette_len());
-			println!("frames:    {} ({keys} key, {deltas} delta)", h.frame_count);
-			println!("duration:  {:.2}s", duration_ms as f64 / 1000.0);
-			println!("loops:     {}", if h.loop_count == 0 { "forever".to_string() } else { h.loop_count.to_string() });
-			if video.is_compressed() {
-				println!("lz4:       {} -> {} bytes of frame data", video.frame_data_len(), video.stored_frame_data_len());
-			}
-			println!("file size: {} bytes", bytes.len());
-			println!("terminal:  {} color detected", ColorDepth::detect().name());
-		}
+	if start.is_some() || end.is_some() || duration.is_some() {
+		let from = seconds_to_ms("start", start.unwrap_or(0.0))?;
+		let to = match (end, duration) {
+			(Some(end), _) => Some(seconds_to_ms("end", end)?),
+			(None, Some(duration)) => Some(from + seconds_to_ms("duration", duration)?),
+			(None, None) => None,
+		};
+		clip.trim_time(from, to)?;
 	}
+	if start_frame.is_some() || frame_count.is_some() {
+		clip.trim_frames(start_frame.unwrap_or(0), frame_count)?;
+	}
+	if let Some(factor) = speed {
+		clip.speed(factor)?;
+	}
+	if let Some(fps) = fps {
+		clip.limit_fps(fps)?;
+	}
+	if let Some(CropArg { cols, rows, x, y }) = crop {
+		clip.crop(x, y, cols, rows)?;
+	}
+	if cols.is_some() || rows.is_some() {
+		let opts = EncodeOptions::default().dither(dither).threshold(threshold).invert(invert);
+		clivid::encode::resize(&mut clip, cols.unwrap_or(u16::MAX), rows.unwrap_or(u16::MAX), &opts);
+	}
+	if let Some(loops) = loops {
+		clip.loop_count = loops;
+	}
+
+	let lz4 = if lz4 {
+		true
+	} else if no_lz4 {
+		false
+	} else {
+		video.is_compressed()
+	};
+	let out = clip.to_bytes(&WriteOptions::default().keyframe_interval(keyframe_interval).lz4(lz4))?;
+	std::fs::write(&output, &out)?;
+	eprintln!(
+		"wrote {} ({} bytes): {} frame{}, {:.2}s, {}x{} cells",
+		output.display(),
+		out.len(),
+		clip.frames.len(),
+		if clip.frames.len() == 1 { "" } else { "s" },
+		clip.duration_ms() as f64 / 1000.0,
+		clip.cols,
+		clip.rows
+	);
+	Ok(())
+}
+
+fn run_info(input: &Path) -> Result<(), Box<dyn std::error::Error>> {
+	let bytes = std::fs::read(input)?;
+	let video = Video::parse(&bytes)?;
+	let h = video.header();
+	let (mut keys, mut deltas, mut duration_ms) = (0u32, 0u32, 0u64);
+	for frame in video.frames() {
+		let frame = frame?;
+		match frame.kind {
+			FrameKind::Key => keys += 1,
+			FrameKind::Delta => deltas += 1,
+		}
+		duration_ms += frame.delay_ms as u64;
+	}
+	println!("mode:      {}", h.mode.name());
+	println!("size:      {}x{} cells", h.cols, h.rows);
+	println!("palette:   {} colors", video.palette_len());
+	println!("frames:    {} ({keys} key, {deltas} delta)", h.frame_count);
+	println!("duration:  {:.2}s", duration_ms as f64 / 1000.0);
+	println!("loops:     {}", if h.loop_count == 0 { "forever".to_string() } else { h.loop_count.to_string() });
+	if video.is_compressed() {
+		println!("lz4:       {} -> {} bytes of frame data", video.frame_data_len(), video.stored_frame_data_len());
+	}
+	println!("file size: {} bytes", bytes.len());
+	println!("terminal:  {} color detected", ColorDepth::detect().name());
 	Ok(())
 }
 

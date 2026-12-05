@@ -7,6 +7,7 @@ All notable changes are listed here, breaking changes first. Before 1.0 a breaki
 ### Added
 
 - `encode::Encoder` encodes frames one at a time, choosing the palette from sample frames first. `source::stream_video` and `source::VideoFrames` give a video's frames as `ffmpeg` produces them, and `source::is_image` tells images from video. `encode::encode` and `load_auto` keep their signatures.
+- `Video::stored_frame_data_len` gives the size of the frame data as the file stores it (the LZ4 size for a compressed file).
 
 ### Changed
 
