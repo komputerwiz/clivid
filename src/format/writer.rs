@@ -102,18 +102,12 @@ impl Writer {
 			header.flags |= FLAG_PLANAR;
 		}
 
-		#[cfg(feature = "lz4")]
 		let frames = if lz4 {
 			header.flags |= FLAG_LZ4;
-			let len = u32::try_from(frames.len()).expect("frame data larger than 4 GiB");
-			let mut region = len.to_le_bytes().to_vec();
-			region.extend_from_slice(&lz4_flex::block::compress(&frames));
-			region
+			compress(&frames)
 		} else {
 			frames
 		};
-		#[cfg(not(feature = "lz4"))]
-		let _ = (lz4, FLAG_LZ4, &mut header);
 
 		let mut out = Vec::with_capacity(HEADER_LEN + palette.len() * 3 + frames.len());
 		header.write(palette.len() as u16, &mut out);
@@ -123,6 +117,21 @@ impl Writer {
 		out.extend_from_slice(&frames);
 		out
 	}
+}
+
+/// The frame data as the file stores it with LZ4: its length, then one block.
+#[cfg(feature = "lz4")]
+fn compress(frames: &[u8]) -> Vec<u8> {
+	let len = u32::try_from(frames.len()).expect("frame data larger than 4 GiB");
+	let mut region = len.to_le_bytes().to_vec();
+	region.extend_from_slice(&lz4_flex::block::compress(frames));
+	region
+}
+
+/// Only `Writer::lz4` turns compression on, and it needs the `lz4` feature.
+#[cfg(not(feature = "lz4"))]
+fn compress(_frames: &[u8]) -> Vec<u8> {
+	unreachable!("compression is only requested through Writer::lz4")
 }
 
 /// Regroup a frame payload from interleaved cells into glyph, foreground and background planes.
