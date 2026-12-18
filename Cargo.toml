@@ -19,8 +19,12 @@ members = ["clivid-macros"]
 
 [features]
 default = []
-# LZ4-compressed frame data: reading it, and writing it with Writer::lz4.
+# LZ4-compressed frame data: reading it, and writing it.
 lz4 = ["dep:lz4_flex"]
+# zstd-compressed frame data: reading it, with the pure Rust ruzstd.
+zstd = ["dep:ruzstd"]
+# Writing zstd-compressed frame data, with the C library (needs a C compiler to build).
+zstd-write = ["zstd", "dep:zstd"]
 # Standalone terminal player (crossterm).
 term = ["dep:crossterm"]
 # A ratatui widget (VideoWidget) for playing video inside a TUI.
@@ -28,7 +32,7 @@ ratatui = ["dep:ratatui-core"]
 # Image/video to .cvid conversion.
 encode = ["dep:image", "lz4"]
 # The `clivid` command line tool.
-cli = ["encode", "term", "dep:clap", "dep:indicatif"]
+cli = ["encode", "term", "zstd-write", "dep:clap", "dep:indicatif"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"], optional = true }
@@ -36,6 +40,8 @@ crossterm = { version = "0.29", optional = true }
 indicatif = { version = "0.18", default-features = false, optional = true }
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"], optional = true }
 ratatui-core = { version = "0.1", optional = true }
+ruzstd = { version = "0.9", default-features = false, features = ["std"], optional = true }
+zstd = { version = "0.14", default-features = false, optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"], optional = true }
 
 [dev-dependencies]

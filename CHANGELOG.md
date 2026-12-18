@@ -2,6 +2,23 @@
 
 All notable changes are listed here, breaking changes first. Before 1.0 a breaking change raises the minor number. The `.cvid` format has its own rules, described in the README.
 
+## Unreleased
+
+### Breaking
+
+- Compression is chosen with the new `Compression` enum (`None`, `Lz4`, `Zstd`) instead of a flag. `Writer::lz4(bool)` is replaced by `Writer::compression(Compression) -> Result<Self>`, which fails with `Error::FeatureDisabled` when the build cannot write the method. The `lz4: bool` field and setter of `EncodeOptions` and `WriteOptions` are replaced by `compression` and `zstd_level`. Migrate `.lz4(true)` to `.compression(Compression::Lz4)`.
+- `Video::is_compressed` is true for any compression method. Use the new `Video::compression` to tell which.
+- The `cli` feature now implies `zstd-write`, so building the `clivid` executable needs a C compiler.
+- The CLI's `--lz4` and `--no-lz4` are replaced by `--compress none|lz4|zstd`. The old flags still work but are hidden. `clivid info` names the method (`zstd:` instead of `lz4:`).
+
+### Added
+
+- zstd compression, which makes files 20 to 50 percentage points smaller than LZ4 on the clips measured (see the README). A header flag (bit 2) marks it; the format version stays 1, and older readers reject such a file as having unknown flags. Files that do not use it are unchanged byte for byte.
+- Feature `zstd` reads zstd files with the pure Rust `ruzstd`. Feature `zstd-write` writes them with the C `zstd` crate. `encode` does not imply either, so it needs no C compiler.
+- `clivid encode --compress zstd --zstd-level N` and `clivid edit --compress ...`; `edit` keeps the input's method by default.
+- `include_video!` takes `compression = "none" | "lz4" | "zstd"` and `zstd_level`. `lz4 = true` still works. `compression = "zstd"` needs clivid-macros's `zstd` feature.
+- `format::DEFAULT_ZSTD_LEVEL` (19), `Writer::zstd_level`, and golden files for zstd.
+
 ## 0.1.1 - 2026-12-05
 
 The first published release (0.1.0 was never published). There are no earlier releases to break.

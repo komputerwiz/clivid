@@ -33,13 +33,17 @@ fn gradient_frames(count: u8) -> Vec<(RgbaImage, u16)> {
 fn an_encoder_fed_every_frame_matches_encode() {
 	let frames = gradient_frames(5);
 	for mode in Mode::ALL {
-		for lz4 in [false, true] {
-			let o = opts(mode, 12, 4).lz4(lz4);
+		let mut methods = vec![Compression::None, Compression::Lz4];
+		if cfg!(feature = "zstd-write") {
+			methods.push(Compression::Zstd);
+		}
+		for compression in methods {
+			let o = opts(mode, 12, 4).compression(compression);
 			let mut encoder = Encoder::new(24, 16, frames.iter().map(|(img, _)| img), &o).unwrap();
 			for (img, delay) in &frames {
 				encoder.push(img, *delay).unwrap();
 			}
-			assert_eq!(encoder.finish(), encode(&frames, &o).unwrap(), "{} lz4={lz4}", mode.name());
+			assert_eq!(encoder.finish(), encode(&frames, &o).unwrap(), "{} {compression:?}", mode.name());
 		}
 	}
 }

@@ -7,7 +7,8 @@ pub mod source;
 
 pub use dither::Dither;
 
-use crate::{Cell, Clip, Error, Mode, Rgb, Writer};
+use crate::format::DEFAULT_ZSTD_LEVEL;
+use crate::{Cell, Clip, Compression, Error, Mode, Rgb, Writer};
 use cells::image_cells;
 use image::{RgbImage, RgbaImage, imageops::FilterType};
 use palette::{Quantizer, median_cut};
@@ -32,8 +33,11 @@ pub struct EncodeOptions {
 	pub default_delay_ms: u16,
 	/// Times the video should play (0 = forever); stored in the file as a default.
 	pub loops: u16,
-	/// Compress the frame data with LZ4. Reading the file then needs clivid's `lz4` feature.
-	pub lz4: bool,
+	/// How to compress the frame data. Reading the file then needs clivid's `lz4` or `zstd` feature.
+	/// Writing zstd needs the `zstd-write` feature, which `encode` does not turn on.
+	pub compression: Compression,
+	/// The zstd level, 1 to 22. It only matters with [`Compression::Zstd`].
+	pub zstd_level: i32,
 	/// Braille only: error diffusion used to choose which dots are lit.
 	pub dither: Dither,
 	/// Braille only: luma (0..=255) above which a dot is lit.
@@ -51,7 +55,8 @@ impl EncodeOptions {
 		set keyframe_interval: u32,
 		set default_delay_ms: u16,
 		set loops: u16,
-		set lz4: bool,
+		set compression: Compression,
+		set zstd_level: i32,
 		set dither: Dither,
 		set threshold: u8,
 		set invert: bool,
@@ -68,7 +73,8 @@ impl Default for EncodeOptions {
 			keyframe_interval: 60,
 			default_delay_ms: 100,
 			loops: 0,
-			lz4: false,
+			compression: Compression::None,
+			zstd_level: DEFAULT_ZSTD_LEVEL,
 			dither: Dither::FloydSteinberg,
 			threshold: 127,
 			invert: false,
@@ -172,7 +178,8 @@ impl Encoder {
 		let writer = Writer::new(mode, cols as u16, rows as u16, palette.clone(), opts.default_delay_ms)?
 			.keyframe_interval(opts.keyframe_interval)
 			.loop_count(opts.loops)
-			.lz4(opts.lz4);
+			.zstd_level(opts.zstd_level)
+			.compression(opts.compression)?;
 		Ok(Encoder { opts: opts.clone(), width, height, quant: Quantizer::new(palette), black, writer })
 	}
 

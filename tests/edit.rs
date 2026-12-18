@@ -2,7 +2,7 @@
 
 use clivid::edit::WriteOptions;
 use clivid::encode::{self, EncodeOptions};
-use clivid::{Clip, Mode, Video};
+use clivid::{Clip, Compression, Mode, Video};
 use image::{Rgba, RgbaImage};
 
 /// Six 48x48 frames with a bar moving across a gradient, 100 ms each.
@@ -17,8 +17,20 @@ fn source() -> Vec<(RgbaImage, u16)> {
 		.collect()
 }
 
-fn encoded(mode: Mode, lz4: bool) -> Vec<u8> {
-	let opts = EncodeOptions::default().mode(mode).max_cols(24).max_rows(12).lz4(lz4);
+/// The compression methods the `encode` feature can write.
+fn methods() -> Vec<Compression> {
+	let mut methods = vec![Compression::None];
+	if cfg!(feature = "lz4") {
+		methods.push(Compression::Lz4);
+	}
+	if cfg!(feature = "zstd-write") {
+		methods.push(Compression::Zstd);
+	}
+	methods
+}
+
+fn encoded(mode: Mode, compression: Compression) -> Vec<u8> {
+	let opts = EncodeOptions::default().mode(mode).max_cols(24).max_rows(12).compression(compression);
 	encode::encode(&source(), &opts).unwrap()
 }
 
@@ -36,8 +48,8 @@ fn assert_valid(bytes: &[u8], mode: Mode) -> Clip {
 #[test]
 fn every_edit_yields_a_valid_file_in_every_mode() {
 	for mode in Mode::ALL {
-		for lz4 in [false, true] {
-			let bytes = encoded(mode, lz4);
+		for compression in methods() {
+			let bytes = encoded(mode, compression);
 			let mut clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
 			assert_eq!(clip.duration_ms(), 600);
 
@@ -51,7 +63,7 @@ fn every_edit_yields_a_valid_file_in_every_mode() {
 			encode::resize(&mut clip, 6, 6, &EncodeOptions::default());
 			clip.loop_count = 2;
 
-			let out = clip.to_bytes(&WriteOptions::default().keyframe_interval(2).lz4(lz4)).unwrap();
+			let out = clip.to_bytes(&WriteOptions::default().keyframe_interval(2).compression(compression)).unwrap();
 			let back = assert_valid(&out, mode);
 			assert_eq!(back, {
 				let mut expected = clip.clone();
@@ -75,10 +87,10 @@ fn unedited_clip_survives_a_rewrite() {
 		clip.frames.iter().map(|f| (f.delay_ms, shown(f))).collect()
 	}
 
-	for lz4 in [false, true] {
-		let bytes = encoded(Mode::Octant, lz4);
+	for compression in methods() {
+		let bytes = encoded(Mode::Octant, compression);
 		let clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
-		let again = clip.to_bytes(&WriteOptions::default().lz4(lz4)).unwrap();
+		let again = clip.to_bytes(&WriteOptions::default().compression(compression)).unwrap();
 		let back = Clip::from_video(&Video::parse(&again).unwrap()).unwrap();
 		assert_eq!(looks(&back), looks(&clip));
 	}

@@ -1,4 +1,4 @@
-use clivid::{Cell, FrameKind, Mode, Rgb, Video, Writer};
+use clivid::{Cell, Compression, FrameKind, Mode, Rgb, Video, Writer};
 
 fn grid(cols: usize, rows: usize, f: impl Fn(usize) -> Cell) -> Vec<Cell> {
 	(0..cols * rows).map(f).collect()
@@ -109,6 +109,29 @@ fn compressed_files_need_the_lz4_feature() {
 	assert_eq!(Video::parse(&bytes).unwrap_err(), clivid::Error::FeatureDisabled("lz4"));
 }
 
+/// Without the `zstd` feature a zstd file is refused with a clear error.
+#[cfg(not(feature = "zstd"))]
+#[test]
+fn zstd_files_need_the_zstd_feature() {
+	let mut w = Writer::new(Mode::HalfBlock, 2, 2, palette(), 40).unwrap();
+	w.push_frame(&grid(2, 2, |_| Cell::default()), 0).unwrap();
+	let mut bytes = w.finish();
+	bytes[20] |= 4; // header flags: zstd
+	assert_eq!(Video::parse(&bytes).unwrap_err(), clivid::Error::FeatureDisabled("zstd"));
+}
+
+/// A writer refuses a method this build cannot write instead of producing a file nobody can read.
+#[test]
+fn writer_refuses_methods_whose_feature_is_off() {
+	let writer = || Writer::new(Mode::HalfBlock, 2, 2, palette(), 40).unwrap();
+	assert!(writer().compression(Compression::None).is_ok());
+	assert_eq!(writer().compression(Compression::Lz4).is_ok(), cfg!(feature = "lz4"));
+	assert_eq!(writer().compression(Compression::Zstd).is_ok(), cfg!(feature = "zstd-write"));
+	if !cfg!(feature = "zstd-write") {
+		assert!(matches!(writer().compression(Compression::Zstd), Err(clivid::Error::FeatureDisabled("zstd-write"))));
+	}
+}
+
 /// A gap of unchanged cells longer than a u16 can express must not wrap around.
 #[test]
 fn delta_skips_longer_than_u16() {
@@ -120,25 +143,23 @@ fn delta_skips_longer_than_u16() {
 	c[0].fg = 2;
 	c[cols * rows - 1].bg = 3;
 
-	let build = |lz4: bool| {
-		let w = Writer::new(Mode::HalfBlock, cols as u16, rows as u16, palette(), 40).unwrap();
-		#[cfg(feature = "lz4")]
-		let w = w.lz4(lz4);
-		#[cfg(not(feature = "lz4"))]
-		let _ = lz4;
-		let mut w = w;
+	let build = |compression: Compression| {
+		let mut w = Writer::new(Mode::HalfBlock, cols as u16, rows as u16, palette(), 40).unwrap().compression(compression).unwrap();
 		for cells in [&a, &b, &c] {
 			w.push_frame(cells, 0).unwrap();
 		}
 		w.finish()
 	};
 
-	let mut variants = vec![false];
+	let mut variants = vec![Compression::None];
 	if cfg!(feature = "lz4") {
-		variants.push(true);
+		variants.push(Compression::Lz4);
 	}
-	for lz4 in variants {
-		let bytes = build(lz4);
+	if cfg!(feature = "zstd-write") {
+		variants.push(Compression::Zstd);
+	}
+	for compression in variants {
+		let bytes = build(compression);
 		let video = Video::parse(&bytes).unwrap();
 		let frames: Vec<_> = video.frames().collect::<Result<_, _>>().unwrap();
 		assert_eq!(frames[1].kind, FrameKind::Delta);
@@ -146,7 +167,7 @@ fn delta_skips_longer_than_u16() {
 		let mut dec = video.decoder();
 		for (frame, expected) in frames.iter().zip([&a, &b, &c]) {
 			dec.apply(frame).unwrap();
-			assert_eq!(dec.cells(), expected.as_slice(), "lz4 = {lz4}");
+			assert_eq!(dec.cells(), expected.as_slice(), "{compression:?}");
 		}
 	}
 }

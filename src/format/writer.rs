@@ -1,5 +1,6 @@
 use super::CELL_BYTES;
-use super::header::{FLAG_LZ4, FLAG_PLANAR, HEADER_LEN, Header};
+use super::header::{FLAG_LZ4, FLAG_PLANAR, FLAG_ZSTD, HEADER_LEN, Header};
+use super::{Compression, DEFAULT_ZSTD_LEVEL};
 use crate::{Cell, Error, Mode, Result, Rgb};
 
 /// Builds a `.cvid` file in memory. Frames after the first are stored as deltas
@@ -11,8 +12,8 @@ pub struct Writer {
 	since_key: u32,
 	prev: Vec<Cell>,
 	frames: Vec<u8>,
-	lz4: bool,
-	planar: bool,
+	compression: Compression,
+	zstd_level: i32,
 }
 
 impl Writer {
@@ -29,8 +30,8 @@ impl Writer {
 			since_key: 0,
 			prev: Vec::new(),
 			frames: Vec::new(),
-			lz4: false,
-			planar: false,
+			compression: Compression::None,
+			zstd_level: DEFAULT_ZSTD_LEVEL,
 		})
 	}
 
@@ -40,14 +41,22 @@ impl Writer {
 		self
 	}
 
-	/// Compress the frame data with LZ4. Reading such a file needs the `lz4` feature.
+	/// Compress the frame data. Reading such a file needs the matching feature (`lz4` or `zstd`).
 	///
 	/// This also stores cells as separate glyph, foreground and background planes, which
-	/// LZ4 compresses much better than interleaved cells. Call it before `push_frame`.
-	#[cfg(feature = "lz4")]
-	pub fn lz4(mut self, on: bool) -> Self {
-		self.lz4 = on;
-		self.planar = on;
+	/// compress much better than interleaved cells. Call it before `push_frame`. It fails with
+	/// [`Error::FeatureDisabled`] when this build cannot write the method: LZ4 needs `lz4` and
+	/// zstd needs `zstd-write`.
+	pub fn compression(mut self, compression: Compression) -> Result<Self> {
+		compression.check_write()?;
+		self.compression = compression;
+		Ok(self)
+	}
+
+	/// The zstd level, 1 to 22 (the default is [`DEFAULT_ZSTD_LEVEL`]). Other values are clamped.
+	/// It only matters with [`Compression::Zstd`].
+	pub fn zstd_level(mut self, level: i32) -> Self {
+		self.zstd_level = level.clamp(1, 22);
 		self
 	}
 
@@ -83,7 +92,7 @@ impl Writer {
 			}
 		};
 
-		let payload = if self.planar { to_planar(kind, &payload) } else { payload };
+		let payload = if self.compression != Compression::None { to_planar(kind, &payload) } else { payload };
 		self.since_key = if kind == 0 { 1 } else { self.since_key + 1 };
 		self.frames.extend_from_slice(&delay_ms.to_le_bytes());
 		self.frames.push(kind);
@@ -97,16 +106,17 @@ impl Writer {
 
 	/// Finish the file and return its bytes.
 	pub fn finish(self) -> Vec<u8> {
-		let Writer { mut header, palette, frames, lz4, planar, .. } = self;
-		if planar {
-			header.flags |= FLAG_PLANAR;
-		}
-
-		let frames = if lz4 {
-			header.flags |= FLAG_LZ4;
-			compress(&frames)
-		} else {
-			frames
+		let Writer { mut header, palette, frames, compression, zstd_level, .. } = self;
+		let frames = match compression {
+			Compression::None => frames,
+			Compression::Lz4 => {
+				header.flags |= FLAG_LZ4 | FLAG_PLANAR;
+				compress_lz4(&frames)
+			}
+			Compression::Zstd => {
+				header.flags |= FLAG_ZSTD | FLAG_PLANAR;
+				compress_zstd(&frames, zstd_level)
+			}
 		};
 
 		let mut out = Vec::with_capacity(HEADER_LEN + palette.len() * 3 + frames.len());
@@ -121,17 +131,35 @@ impl Writer {
 
 /// The frame data as the file stores it with LZ4: its length, then one block.
 #[cfg(feature = "lz4")]
-fn compress(frames: &[u8]) -> Vec<u8> {
-	let len = u32::try_from(frames.len()).expect("frame data larger than 4 GiB");
-	let mut region = len.to_le_bytes().to_vec();
+fn compress_lz4(frames: &[u8]) -> Vec<u8> {
+	let mut region = length_prefix(frames);
 	region.extend_from_slice(&lz4_flex::block::compress(frames));
 	region
 }
 
-/// Only `Writer::lz4` turns compression on, and it needs the `lz4` feature.
+/// Only `Writer::compression` turns compression on, and it checks the feature first.
 #[cfg(not(feature = "lz4"))]
-fn compress(_frames: &[u8]) -> Vec<u8> {
-	unreachable!("compression is only requested through Writer::lz4")
+fn compress_lz4(_frames: &[u8]) -> Vec<u8> {
+	unreachable!("Writer::compression refuses LZ4 without the `lz4` feature")
+}
+
+/// The frame data as the file stores it with zstd: its length, then one frame.
+#[cfg(feature = "zstd-write")]
+fn compress_zstd(frames: &[u8], level: i32) -> Vec<u8> {
+	let mut region = length_prefix(frames);
+	region.extend_from_slice(&zstd::bulk::compress(frames, level).expect("zstd compression of an in-memory buffer"));
+	region
+}
+
+#[cfg(not(feature = "zstd-write"))]
+fn compress_zstd(_frames: &[u8], _level: i32) -> Vec<u8> {
+	unreachable!("Writer::compression refuses zstd without the `zstd-write` feature")
+}
+
+#[cfg(any(feature = "lz4", feature = "zstd-write"))]
+fn length_prefix(frames: &[u8]) -> Vec<u8> {
+	let len = u32::try_from(frames.len()).expect("frame data larger than 4 GiB");
+	len.to_le_bytes().to_vec()
 }
 
 /// Regroup a frame payload from interleaved cells into glyph, foreground and background planes.

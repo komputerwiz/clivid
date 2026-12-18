@@ -16,7 +16,7 @@ cargo run --features cli -- encode in.gif -o out.cvid --mode half
 cargo run --example ratatui_egg --features ratatui
 ```
 
-Features: `term`, `ratatui`, `lz4`, `encode` (implies `lz4`), `cli` (implies `encode` and `term`). The default build has no dependencies and must stay that way. After changing anything that touches features, check `cargo build --no-default-features --features X` for each of them, since cfg gating mistakes only show up there. Warnings should stay at zero.
+Features: `term`, `ratatui`, `lz4`, `zstd` (reads, pure Rust `ruzstd`), `zstd-write` (implies `zstd`; writes with the C `zstd` crate), `encode` (implies `lz4`, not zstd), `cli` (implies `encode`, `term` and `zstd-write`). `clivid-macros` has its own `zstd` feature that turns on `clivid/zstd-write`. The default build has no dependencies and must stay that way. After changing anything that touches features, check `cargo build --no-default-features --features X` for each of them, since cfg gating mistakes only show up there. Warnings should stay at zero.
 
 ## Layout
 
@@ -33,7 +33,7 @@ src/
 	ratatui.rs        [ratatui] VideoWidget over ratatui-core
 	main.rs           [cli] clap front end, indicatif progress for encode
 clivid-macros/      include_video! proc-macro (workspace member, depends on clivid)
-tests/              integration tests (roundtrip, edit, playback, lz4, video, stream, golden, player)
+tests/              integration tests (roundtrip, edit, playback, compression, video, stream, golden, player)
 tests/common/       helpers shared by the tests that need ffmpeg (not a test target)
 tests/golden/       committed .cvid files that must keep parsing to known cells
 examples/           ratatui_egg.rs and its embedded sample asset
@@ -46,7 +46,9 @@ examples/           ratatui_egg.rs and its embedded sample asset
 - **Glyph counts.** `Mode::glyph_count()` is 256 for octant, which does not fit in a `u8`. Use `(count - 1) as u8` rather than `count as u8 - 1`.
 - **Cell size in pixels.** Image fitting assumes a terminal cell is twice as tall as wide. `fit()` works in cells and each mode multiplies by its sub-pixel grid, so the output pixel size is always an exact multiple of the cell.
 - **`Video` is not `Copy`.** It holds a `Cow` because a compressed file is decompressed at parse time. `frames()` and `frames_from()` borrow from the `Video`, not from the original bytes.
-- **LZ4 implies planar cells.** `Writer::lz4(true)` also sets the planar flag (header flag bit 1) and must be called before `push_frame`. Planes are what make LZ4 effective; interleaved cells compressed to roughly nothing on real footage. Readers handle each flag independently.
+- **Compression implies planar cells.** `Writer::compression(Lz4 or Zstd)` also sets the planar flag (header flag bit 1) and must be called before `push_frame`. Planes are what make LZ4 effective; interleaved cells compressed to roughly nothing on real footage. For zstd, planes and interleaved cells came out within a few percent for half and octant, and planes were 7 to 22% smaller for braille, so zstd uses planes too. Readers handle each flag independently, except that LZ4 (bit 0) and zstd (bit 2) together is corrupt.
+- **`Writer::compression` is fallible.** It returns `FeatureDisabled("lz4")` or `FeatureDisabled("zstd-write")` when the build cannot write the method, so every caller handles a `Result`. `encode` does not imply `zstd-write`, so `EncodeOptions` with `Compression::Zstd` fails there unless the feature is on. A file read needs `zstd` (`FeatureDisabled("zstd")`). The zstd level is not stored in the file, so `Video::compression()` cannot return it; it is a separate `zstd_level` option, clamped to 1 to 22.
+- **zstd golden files are checked by cells.** libzstd's bytes can change between its versions, so `tests/golden.rs` checks that a zstd golden file parses to the known cells and that the writer's fresh output does too, but only compares bytes for the plain and LZ4 files.
 - **Changing the format.** Update the doc comment in `src/format/mod.rs` (the authoritative description, including the compatibility policy), the section in `README.md`, and keep reading older files working. The golden files in `tests/golden/` must still parse; regenerating them is a format break. New header flags must be added to `KNOWN_FLAGS`, since the reader rejects unknown ones, and are only set when a file needs them. The version byte stays 1 until a layout change that old readers cannot skip. A new `Mode` takes the next value and makes older readers fail with `UnknownMode`.
 - **Long skips in delta runs.** A run's skip is a `u16`, so `encode_delta` covers a longer gap of unchanged cells with empty runs (`skip = 65535, count = 0`). Readers must keep accepting zero-count runs.
 - **Playback catch-up.** `Playback::tick` caps catch-up at 500 ms for endless loops only; counted loops still run to completion however large `dt` is. `frame_delay` clamps delays to at least 1 ms.
@@ -111,7 +113,7 @@ This is a public library and command line tool, so changes to what users can see
 1.0 promises that nothing breaks until 2.0, so wait until all of these hold:
 
 1. A 0.x release is on crates.io and the ratatui project has shipped the easter egg with it, so the API has met a real consumer.
-2. The format is frozen: golden `.cvid` files (each mode, with and without LZ4) are committed under `tests/` and must keep parsing to known cells, and the format description in `src/format/mod.rs` and the README is complete.
+2. The format is frozen: golden `.cvid` files (each mode, plain, LZ4 and zstd) are committed under `tests/` and must keep parsing to known cells, and the format description in `src/format/mod.rs` and the README is complete.
 3. The public API has been reviewed: the option structs are settled (`#[non_exhaustive]` with setters), nothing is `pub` by accident (`#![warn(missing_docs)]` is on), and the `ratatui-core` coupling is accepted. Streaming encode was added as a new type (`encode::Encoder`), so `encode::encode` keeps its signature.
 4. At least one release has gone by with no breaking change, and none is known to be pending.
 5. `cargo semver-checks` runs in CI, `CHANGELOG.md` exists, and the minimum Rust version policy is written down.

@@ -1,5 +1,6 @@
 use super::CELL_BYTES;
-use super::header::{FLAG_LZ4, FLAG_PLANAR, FRAME_HEADER_LEN, HEADER_LEN, Header, KNOWN_FLAGS};
+use super::Compression;
+use super::header::{FLAG_LZ4, FLAG_PLANAR, FLAG_ZSTD, FRAME_HEADER_LEN, HEADER_LEN, Header, KNOWN_FLAGS};
 use crate::{Cell, Error, Result, Rgb};
 use std::borrow::Cow;
 
@@ -50,18 +51,28 @@ impl<'a> Video<'a> {
 		if header.flags & !KNOWN_FLAGS != 0 {
 			return Err(Error::Corrupt("unknown flags"));
 		}
+		if header.flags & FLAG_LZ4 != 0 && header.flags & FLAG_ZSTD != 0 {
+			return Err(Error::Corrupt("conflicting compression flags"));
+		}
 		let data = &bytes[palette_end..];
-		let frames = if header.flags & FLAG_LZ4 != 0 { Cow::Owned(decompress(data, &header)?) } else { Cow::Borrowed(data) };
+		let compression = compression_of(header.flags);
+		let frames =
+			if compression == Compression::None { Cow::Borrowed(data) } else { Cow::Owned(decompress(compression, data, &header)?) };
 		Ok(Video { header, palette: &bytes[HEADER_LEN..palette_end], frames, stored_len: data.len() })
 	}
 
-	/// Whether the file stores its frames LZ4-compressed.
+	/// Whether the file stores its frames compressed, with any method.
 	pub fn is_compressed(&self) -> bool {
-		self.header.flags & FLAG_LZ4 != 0
+		self.compression() != Compression::None
+	}
+
+	/// How the file stores its frame data.
+	pub fn compression(&self) -> Compression {
+		compression_of(self.header.flags)
 	}
 
 	/// Size in bytes of the frame data as the file stores it. For a compressed file that is the
-	/// length prefix and the LZ4 block; see [`frame_data_len`](Self::frame_data_len) for the
+	/// length prefix and the compressed data; see [`frame_data_len`](Self::frame_data_len) for the
 	/// size after decompressing.
 	pub fn stored_frame_data_len(&self) -> usize {
 		self.stored_len
@@ -119,9 +130,20 @@ impl<'a> Video<'a> {
 	}
 }
 
-#[cfg(feature = "lz4")]
-fn decompress(data: &[u8], header: &Header) -> Result<Vec<u8>> {
-	let Some((len, block)) = data.split_first_chunk::<4>() else {
+fn compression_of(flags: u8) -> Compression {
+	if flags & FLAG_LZ4 != 0 {
+		Compression::Lz4
+	} else if flags & FLAG_ZSTD != 0 {
+		Compression::Zstd
+	} else {
+		Compression::None
+	}
+}
+
+/// Split the length prefix off compressed frame data and check that the length is plausible.
+#[cfg(any(feature = "lz4", feature = "zstd"))]
+fn uncompressed_len<'a>(data: &'a [u8], header: &Header) -> Result<(usize, &'a [u8])> {
+	let Some((len, rest)) = data.split_first_chunk::<4>() else {
 		return Err(Error::Truncated);
 	};
 	let len = u32::from_le_bytes(*len) as usize;
@@ -132,6 +154,20 @@ fn decompress(data: &[u8], header: &Header) -> Result<Vec<u8>> {
 	if len > per_frame.saturating_mul(header.frame_count as usize) {
 		return Err(Error::Corrupt("implausible uncompressed size"));
 	}
+	Ok((len, rest))
+}
+
+fn decompress(compression: Compression, data: &[u8], header: &Header) -> Result<Vec<u8>> {
+	match compression {
+		Compression::Lz4 => decompress_lz4(data, header),
+		Compression::Zstd => decompress_zstd(data, header),
+		Compression::None => Ok(data.to_vec()),
+	}
+}
+
+#[cfg(feature = "lz4")]
+fn decompress_lz4(data: &[u8], header: &Header) -> Result<Vec<u8>> {
+	let (len, block) = uncompressed_len(data, header)?;
 	let out = lz4_flex::block::decompress(block, len).map_err(|_| Error::Corrupt("invalid lz4 data"))?;
 	if out.len() != len {
 		return Err(Error::Corrupt("lz4 data has the wrong length"));
@@ -140,8 +176,28 @@ fn decompress(data: &[u8], header: &Header) -> Result<Vec<u8>> {
 }
 
 #[cfg(not(feature = "lz4"))]
-fn decompress(_data: &[u8], _header: &Header) -> Result<Vec<u8>> {
+fn decompress_lz4(_data: &[u8], _header: &Header) -> Result<Vec<u8>> {
 	Err(Error::FeatureDisabled("lz4"))
+}
+
+#[cfg(feature = "zstd")]
+fn decompress_zstd(data: &[u8], header: &Header) -> Result<Vec<u8>> {
+	use std::io::Read;
+
+	let (len, frame) = uncompressed_len(data, header)?;
+	let mut decoder = ruzstd::decoding::StreamingDecoder::new(frame).map_err(|_| Error::Corrupt("invalid zstd data"))?;
+	let mut out = Vec::with_capacity(len);
+	// Read one byte more than claimed, so data that is longer than it says is caught as well.
+	decoder.by_ref().take(len as u64 + 1).read_to_end(&mut out).map_err(|_| Error::Corrupt("invalid zstd data"))?;
+	if out.len() != len {
+		return Err(Error::Corrupt("zstd data has the wrong length"));
+	}
+	Ok(out)
+}
+
+#[cfg(not(feature = "zstd"))]
+fn decompress_zstd(_data: &[u8], _header: &Header) -> Result<Vec<u8>> {
+	Err(Error::FeatureDisabled("zstd"))
 }
 
 /// A saved position in a video's frame list. It holds no borrow, so it can live in

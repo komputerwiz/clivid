@@ -73,7 +73,8 @@ clivid info <FILE>
 | `--cols`, `--rows` | Maximum size in terminal cells. The picture keeps its aspect ratio, assuming a cell is twice as tall as it is wide | 80, 24 |
 | `--colors` | Palette size, 2 to 256 | 256 |
 | `--loops` | Times to play by default, 0 for forever | 0 |
-| `--lz4` | Compress the frames (see [Cargo features](#cargo-features)) | off |
+| `--compress` | Compress the frames: `none`, `lz4` or `zstd` (see [Cargo features](#cargo-features)) | `none` |
+| `--zstd-level` | zstd level, 1 to 22. Higher is smaller and slower to encode; decoding costs the same | 19 |
 | `--keyframe-interval` | Frames between full key frames | 60 |
 | `--fps` | Video only: frames per second to sample | 10 |
 | `--start`, `--duration` | Video only: seconds to skip and to keep | whole video |
@@ -113,7 +114,7 @@ Inputs:
 5. `--cols N` and/or `--rows N` resize to fit, keeping the aspect ratio. Frames are drawn back to sub-pixels, scaled and fitted to cells again using the file's existing palette, so no new colors appear. Resizing can enlarge, but it cannot add detail the cells did not hold. For braille and ascii files, pass the same `--dither`, `--threshold` and `--invert` that were used to encode, because the file does not record them.
 6. `--loops N` sets the default number of plays (0 for forever). Frames are not repeated in the file.
 
-The output is compressed with LZ4 if the input was; `--lz4` and `--no-lz4` override that. Palette entries that no cell uses any more are dropped. `--keyframe-interval` works as in `encode`. Every edit is lossy in the sense that the file is written again, but trimming, speed, crop and loops copy cells exactly.
+The output is compressed the way the input was; `--compress` and `--zstd-level` override that. Palette entries that no cell uses any more are dropped. `--keyframe-interval` works as in `encode`. Every edit is lossy in the sense that the file is written again, but trimming, speed, crop and loops copy cells exactly.
 
 ## Embedding in an application
 
@@ -164,9 +165,9 @@ An adapter for another toolkit is a loop over `playback.decoder().cell(col, row)
 The option structs (`EncodeOptions`, `PlaybackOptions`, `PlayOptions`, `WriteOptions`, `source::VideoOptions`) are `#[non_exhaustive]`, so a new field is never a breaking change. Start from `Default::default()` and chain the setter named after each field; the fields stay public to read.
 
 ```rust
-use clivid::{Mode, encode::EncodeOptions};
+use clivid::{Compression, Mode, encode::EncodeOptions};
 
-let opts = EncodeOptions::default().mode(Mode::Octant).max_cols(100).max_rows(30).lz4(true);
+let opts = EncodeOptions::default().mode(Mode::Octant).max_cols(100).max_rows(30).compression(Compression::Lz4);
 ```
 
 `Clip`, `ClipFrame` and `Header` are `#[non_exhaustive]` too. Make a clip with `Clip::new` and `ClipFrame::new`, or with `Clip::from_video`; the fields of a `Clip` can be changed in place, as long as every frame keeps `cols * rows` cells.
@@ -204,9 +205,10 @@ let video = clivid::Video::parse(EGG)?;
 ```
 
 - The first argument is the source path. Relative paths resolve from your crate's `Cargo.toml` directory. Editing the source file rebuilds the crate, and the source itself is not linked into your binary.
-- The settings are the same as the `encode` options: `mode`, `cols`, `rows`, `colors`, `lz4`, `loops`, `keyframe_interval`, `fps`, `start`, `duration`, `dither`, `threshold`, `invert`.
+- The settings are the same as the `encode` options: `mode`, `cols`, `rows`, `colors`, `compression`, `zstd_level`, `loops`, `keyframe_interval`, `fps`, `start`, `duration`, `dither`, `threshold`, `invert`.
 - Mistakes are compile errors that point at the path, setting name or value.
-- `lz4` defaults to false so the output reads with clivid's default features. If you set `lz4 = true`, enable clivid's `lz4` feature in your crate.
+- `compression` is `"none"`, `"lz4"` or `"zstd"` and defaults to `"none"`, so the output reads with clivid's default features. A compressed file needs clivid's `lz4` or `zstd` feature in your crate to read. `lz4 = true` still works as a shorter way to write `compression = "lz4"`.
+- `compression = "zstd"` also needs clivid-macros's own `zstd` feature, because the encoder runs inside the compiler and writes zstd with the C library (it builds with a C compiler). Reading zstd, in your crate, is pure Rust.
 - Video input needs `ffmpeg` on `PATH` at compile time. The encoder runs inside the compiler, so a debug build can be slow on video. Optimizing build scripts and proc-macros helps:
 
 ```toml
@@ -237,16 +239,22 @@ In mono mode each sub-pixel is thresholded on brightness and drawn lit or unlit,
 | `term` | Full-screen terminal player | `crossterm` |
 | `ratatui` | `VideoWidget` | `ratatui-core` |
 | `lz4` | Reading and writing LZ4-compressed files | `lz4_flex` (pure Rust) |
-| `encode` | `clivid::encode`: image, GIF and video to `.cvid`. Implies `lz4` | `image` |
-| `cli` | The `clivid` executable. Implies `encode` and `term` | `clap`, `indicatif` |
+| `zstd` | Reading zstd-compressed files | `ruzstd` (pure Rust) |
+| `zstd-write` | Writing zstd-compressed files. Implies `zstd` | `zstd` (the C library, so it needs a C compiler to build) |
+| `encode` | `clivid::encode`: image, GIF and video to `.cvid`. Implies `lz4`, so it writes LZ4 but not zstd | `image` |
+| `cli` | The `clivid` executable. Implies `encode`, `term` and `zstd-write` | `clap`, `indicatif` |
 
-Compression helps most on flat or smooth content and least on noisy footage. Measured on 70x22-cell encodes, compared with the uncompressed file:
+zstd makes files much smaller than LZ4 because it also entropy-codes what is left after matching repeats, which is most of what noisy footage has. Compression helps most on flat or smooth content and least on noisy footage. Measured on 70x22-cell encodes of 4 second synthetic clips, compared with the uncompressed file (LZ4 / zstd at the default level 19):
 
 | Content | `half` | `octant` | `braille` |
 |---|---|---|---|
-| Real footage | -24% | 0% | -31% |
-| Flat color shapes | -31% | -17% | -42% |
-| Smooth gradient animation | -45% | -24% | -48% |
+| Detailed animation (Mandelbrot zoom) | -28% / -52% | -10% / -40% | -37% / -56% |
+| Flat shapes (test pattern) | -35% / -58% | -19% / -44% | -43% / -61% |
+| Smooth gradient animation | -50% / -67% | -40% / -60% | -40% / -57% |
+
+A 70-frame 80x20 half-block clip of real footage went from 231,723 bytes to 116,529 with LZ4 and 55,322 with zstd. Level 3 is 4 to 11 percentage points larger than level 19, and level 22 gained nothing over 19 on these files. Only the writer pays for a higher level: compressing these clips took 35 to 70 ms at any level.
+
+Which one to use: zstd for anything you ship or embed, since a file is decoded once and size is what is left to save. LZ4 when you cannot have `ruzstd` as a dependency or need the encoder without a C compiler. Reading either is pure Rust.
 
 A compressed file is decompressed once when it is parsed, so it uses memory for the decompressed frames. An uncompressed file is used in place from the bytes you give it.
 
@@ -259,11 +267,13 @@ Header (21 bytes)
 	magic "CVID", version u8 (1), mode u8, cols u16, rows u16, frame_count u32,
 	default_delay_ms u16, loop_count u16 (0 = forever), palette_len u16, flags u8
 	mode: 0 half, 1 quadrant, 2 braille, 3 ascii, 4 sextant, 5 octant
-	flags: bit 0 = frame data is LZ4 compressed, bit 1 = cells are stored as planes
+	flags: bit 0 = frame data is LZ4 compressed, bit 1 = cells are stored as planes,
+		bit 2 = frame data is zstd compressed (never together with bit 0)
 Palette
 	palette_len x (r, g, b), at most 256 entries
 Frame data
 	if bit 0: u32 uncompressed length, then one LZ4 block
+	if bit 2: u32 uncompressed length, then one zstd frame
 	frames, each:
 		delay_ms u16 (0 = use default), kind u8 (0 key, 1 delta), payload_len u32, payload
 Key frame payload
@@ -279,7 +289,7 @@ Cell
 - A delay of 0 means `default_delay_ms`; players treat anything under 1 ms as 1 ms.
 - A run's `skip` counts unchanged cells since the end of the previous run (or the start of the grid). Runs only move forward and stay inside the grid. A run with `count` 0 only skips, which is how a gap longer than 65535 cells is covered; readers must accept it.
 - The first frame is always a key frame. The writer inserts another every `--keyframe-interval` frames and whenever a delta would be larger than a key frame. Bytes after the last frame are ignored.
-- Writers set bit 1 together with bit 0, because planes compress much better than interleaved cells. A reader handles each flag on its own.
+- Writers set bit 1 together with bit 0 or bit 2, because planes compress much better than interleaved cells. A reader handles each flag on its own, except that a file with bits 0 and 2 both set is corrupt. Readers that predate bit 2 reject a zstd file as having unknown flags.
 
 ### Compatibility
 
@@ -317,7 +327,7 @@ cargo test --workspace --all-features
 cargo test --no-default-features
 ```
 
-The video tests run real `ffmpeg` and skip themselves when it is missing. Everything is also tested with and without the `lz4` feature.
+The video tests run real `ffmpeg` and skip themselves when it is missing. Everything is also tested with and without the `lz4`, `zstd` and `zstd-write` features.
 
 The sample animation in `examples/assets/egg.cvid` is a generated test pattern; the commands that made it are in `examples/ratatui_egg.rs`.
 

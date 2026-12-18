@@ -1,11 +1,12 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use clivid::{
-	Clip, ColorDepth, FrameKind, Mode, PlaybackOptions, Video,
+	Clip, ColorDepth, Compression, FrameKind, Mode, PlaybackOptions, Video,
 	edit::WriteOptions,
 	encode::{
 		Dither, EncodeOptions, Encoder,
 		source::{self, VideoOptions},
 	},
+	format::DEFAULT_ZSTD_LEVEL,
 	player::term::PlayOptions,
 };
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressFinish, ProgressStyle};
@@ -35,6 +36,26 @@ enum ModeArg {
 	Braille,
 	/// One character per pixel, chosen by brightness
 	Ascii,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CompressionArg {
+	/// Store the frames as they are
+	None,
+	/// Fast, smaller on flat content; needs clivid's `lz4` feature to read
+	Lz4,
+	/// Smallest; needs clivid's `zstd` feature to read
+	Zstd,
+}
+
+impl From<CompressionArg> for Compression {
+	fn from(c: CompressionArg) -> Compression {
+		match c {
+			CompressionArg::None => Compression::None,
+			CompressionArg::Lz4 => Compression::Lz4,
+			CompressionArg::Zstd => Compression::Zstd,
+		}
+	}
 }
 
 impl From<ModeArg> for Mode {
@@ -101,8 +122,14 @@ struct EncodeArgs {
 	/// Times the video should play by default (0 = forever)
 	#[arg(long, default_value_t = 0)]
 	loops: u16,
-	/// Compress the frames with LZ4 (the player and any embedding app need clivid's `lz4` feature)
-	#[arg(long)]
+	/// How to compress the frames (an embedding app needs clivid's matching `lz4` or `zstd` feature)
+	#[arg(long, value_enum, default_value = "none")]
+	compress: CompressionArg,
+	/// The zstd level, 1 to 22
+	#[arg(long, default_value_t = DEFAULT_ZSTD_LEVEL)]
+	zstd_level: i32,
+	/// Same as `--compress lz4`
+	#[arg(long, hide = true, conflicts_with = "compress")]
 	lz4: bool,
 	/// How to draw each cell
 	#[arg(long, value_enum, default_value = "half")]
@@ -205,11 +232,17 @@ struct EditArgs {
 	/// Times the video should play by default (0 = forever)
 	#[arg(long)]
 	loops: Option<u16>,
-	/// Compress the frames with LZ4 (default: as the input)
-	#[arg(long, conflicts_with = "no_lz4")]
+	/// How to compress the frames (default: as the input)
+	#[arg(long, value_enum)]
+	compress: Option<CompressionArg>,
+	/// The zstd level, 1 to 22
+	#[arg(long, default_value_t = DEFAULT_ZSTD_LEVEL)]
+	zstd_level: i32,
+	/// Same as `--compress lz4`
+	#[arg(long, hide = true, conflicts_with_all = ["compress", "no_lz4"])]
 	lz4: bool,
-	/// Store the frames uncompressed (default: as the input)
-	#[arg(long)]
+	/// Same as `--compress none`
+	#[arg(long, hide = true, conflicts_with = "compress")]
 	no_lz4: bool,
 	/// Frames between forced key frames
 	#[arg(long, default_value_t = 60)]
@@ -266,6 +299,8 @@ fn run_encode(args: EncodeArgs) -> Result<(), Box<dyn std::error::Error>> {
 		colors,
 		keyframe_interval,
 		loops,
+		compress,
+		zstd_level,
 		lz4,
 		mode,
 		dither,
@@ -282,7 +317,8 @@ fn run_encode(args: EncodeArgs) -> Result<(), Box<dyn std::error::Error>> {
 		.colors(colors)
 		.keyframe_interval(keyframe_interval)
 		.loops(loops)
-		.lz4(lz4)
+		.compression(if lz4 { Compression::Lz4 } else { compress.into() })
+		.zstd_level(zstd_level)
 		.dither(dither)
 		.threshold(threshold)
 		.invert(invert);
@@ -447,6 +483,8 @@ fn run_edit(args: EditArgs) -> Result<(), Box<dyn std::error::Error>> {
 		threshold,
 		invert,
 		loops,
+		compress,
+		zstd_level,
 		lz4,
 		no_lz4,
 		keyframe_interval,
@@ -490,14 +528,14 @@ fn run_edit(args: EditArgs) -> Result<(), Box<dyn std::error::Error>> {
 		clip.loop_count = loops;
 	}
 
-	let lz4 = if lz4 {
-		true
-	} else if no_lz4 {
-		false
-	} else {
-		video.is_compressed()
+	let compression = match (compress, lz4, no_lz4) {
+		(Some(c), _, _) => c.into(),
+		(None, true, _) => Compression::Lz4,
+		(None, _, true) => Compression::None,
+		(None, false, false) => video.compression(),
 	};
-	let out = clip.to_bytes(&WriteOptions::default().keyframe_interval(keyframe_interval).lz4(lz4))?;
+	let write_opts = WriteOptions::default().keyframe_interval(keyframe_interval).compression(compression).zstd_level(zstd_level);
+	let out = clip.to_bytes(&write_opts)?;
 	std::fs::write(&output, &out)?;
 	eprintln!(
 		"wrote {} ({} bytes): {} frame{}, {:.2}s, {}x{} cells",
@@ -532,7 +570,12 @@ fn run_info(input: &Path) -> Result<(), Box<dyn std::error::Error>> {
 	println!("duration:  {:.2}s", duration_ms as f64 / 1000.0);
 	println!("loops:     {}", if h.loop_count == 0 { "forever".to_string() } else { h.loop_count.to_string() });
 	if video.is_compressed() {
-		println!("lz4:       {} -> {} bytes of frame data", video.frame_data_len(), video.stored_frame_data_len());
+		println!(
+			"{:<10} {} -> {} bytes of frame data",
+			format!("{}:", video.compression().name()),
+			video.frame_data_len(),
+			video.stored_frame_data_len()
+		);
 	}
 	println!("file size: {} bytes", bytes.len());
 	println!("terminal:  {} color detected", ColorDepth::detect().name());

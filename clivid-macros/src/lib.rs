@@ -4,11 +4,11 @@
 //! while your crate compiles and expands to the bytes, so the source file never has to be
 //! shipped or converted by hand.
 
-use clivid::Mode;
 use clivid::encode::{
 	self, Dither, EncodeOptions,
 	source::{self, VideoOptions},
 };
+use clivid::{Compression, Mode};
 use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenStream, TokenTree};
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 ///     rows = 12,
 ///     fps = 12,
 ///     colors = 64,
-///     lz4 = true,
+///     compression = "zstd",
 ///     loops = 1,
 /// );
 ///
@@ -41,7 +41,9 @@ use std::path::{Path, PathBuf};
 /// | `mode` | `"half"`, `"quadrant"`, `"sextant"`, `"octant"`, `"braille"` or `"ascii"` | `"half"` |
 /// | `cols`, `rows` | maximum size in terminal cells | `80`, `24` |
 /// | `colors` | palette size, 2 to 256 | `256` |
-/// | `lz4` | compress the frames; needs clivid's `lz4` feature at runtime | `false` |
+/// | `compression` | `"none"`, `"lz4"` or `"zstd"`; needs clivid's `lz4` or `zstd` feature at runtime, and this crate's `zstd` feature to write zstd | `"none"` |
+/// | `zstd_level` | zstd level, 1 to 22 | `19` |
+/// | `lz4` | same as `compression = "lz4"` when `true` | `false` |
 /// | `loops` | times to play, 0 for forever | `0` |
 /// | `keyframe_interval` | frames between full key frames | `60` |
 /// | `fps`, `start`, `duration` | video only: sampling rate, and the seconds to skip and to keep | `10` |
@@ -108,8 +110,23 @@ struct BuildError {
 	at_name: bool,
 }
 
-const KEYS: &[&str] =
-	&["mode", "cols", "rows", "colors", "lz4", "loops", "keyframe_interval", "fps", "start", "duration", "dither", "threshold", "invert"];
+const KEYS: &[&str] = &[
+	"mode",
+	"cols",
+	"rows",
+	"colors",
+	"compression",
+	"zstd_level",
+	"lz4",
+	"loops",
+	"keyframe_interval",
+	"fps",
+	"start",
+	"duration",
+	"dither",
+	"threshold",
+	"invert",
+];
 
 fn build(path: &str, settings: &[(String, Value)], manifest_dir: &Path) -> Result<(Vec<u8>, PathBuf), BuildError> {
 	let (opts, video_opts) = apply_settings(settings)?;
@@ -168,7 +185,21 @@ fn apply_settings(settings: &[(String, Value)]) -> Result<(EncodeOptions, VideoO
 			"keyframe_interval" => opts.keyframe_interval = integer(u32::MAX as u64)? as u32,
 			"threshold" => opts.threshold = integer(255)? as u8,
 			"invert" => opts.invert = boolean()?,
-			"lz4" => opts.lz4 = boolean()?,
+			"compression" => {
+				let name = string()?;
+				opts.compression = Compression::from_name(name)
+					.ok_or_else(|| err(format!("unknown compression '{name}' (expected none, lz4 or zstd)")))?;
+				if opts.compression == Compression::Zstd && !cfg!(feature = "zstd") {
+					return Err(err("`compression = \"zstd\"` needs clivid-macros's `zstd` feature".to_string()));
+				}
+			}
+			"zstd_level" => opts.zstd_level = integer(22)?.max(1) as i32,
+			"lz4" => {
+				if settings.iter().any(|(k, _)| k == "compression") {
+					return Err(err("`lz4` and `compression` cannot both be set".to_string()));
+				}
+				opts.compression = if boolean()? { Compression::Lz4 } else { Compression::None };
+			}
 			"fps" => match number()? {
 				n if n > 0.0 && n.is_finite() => video.fps = n,
 				_ => return Err(expected("a positive number")),
@@ -341,7 +372,8 @@ mod tests {
 			s("cols", Value::Num(40.0)),
 			s("rows", Value::Num(12.0)),
 			s("colors", Value::Num(64.0)),
-			s("lz4", Value::Bool(true)),
+			s("compression", text("lz4")),
+			s("zstd_level", Value::Num(9.0)),
 			s("loops", Value::Num(2.0)),
 			s("dither", text("atkinson")),
 			s("threshold", Value::Num(100.0)),
@@ -353,7 +385,8 @@ mod tests {
 		.unwrap();
 		assert_eq!(opts.mode, Mode::Octant);
 		assert_eq!((opts.max_cols, opts.max_rows, opts.colors, opts.loops), (40, 12, 64, 2));
-		assert!(opts.lz4 && opts.invert);
+		assert_eq!((opts.compression, opts.zstd_level), (Compression::Lz4, 9));
+		assert!(opts.invert);
 		assert_eq!((opts.dither, opts.threshold), (Dither::Atkinson, 100));
 		assert_eq!((video.fps, video.start, video.duration), (12.5, Some(1.0), Some(3.0)));
 	}
@@ -369,6 +402,9 @@ mod tests {
 			(s("cols", Value::Num(70000.0)), "from 0 to 65535"),
 			(s("colors", Value::Num(300.0)), "from 0 to 256"),
 			(s("lz4", text("yes")), "`lz4` expects true or false"),
+			(s("compression", text("gzip")), "unknown compression 'gzip'"),
+			(s("compression", Value::Bool(true)), "`compression` expects a string"),
+			(s("zstd_level", Value::Num(23.0)), "from 0 to 22"),
 			(s("fps", Value::Num(0.0)), "`fps` expects a positive number"),
 			(s("start", Value::Num(-1.0)), "non-negative"),
 			(s("dither", text("blurry")), "unknown dither"),

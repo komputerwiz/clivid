@@ -15,3 +15,7 @@ proc-macro = true
 
 [dependencies]
 clivid = { version = "0.1.1", path = "..", features = ["encode", "lz4"] }
+
+[features]
+# Allow `compression = "zstd"`. Builds the C zstd library, so it needs a C compiler.
+zstd = ["clivid/zstd-write"]

@@ -50,7 +50,7 @@ pub mod ratatui;
 pub use cell::{Cell, Mode, Rgb};
 pub use color::{ColorDepth, Paint, Painter, Styled};
 pub use edit::Clip;
-pub use format::{Decoder, Frame, FrameCursor, FrameKind, Header, Video, Writer};
+pub use format::{Compression, Decoder, Frame, FrameCursor, FrameKind, Header, Video, Writer};
 pub use playback::{Playback, PlaybackOptions};
 
 use std::fmt;

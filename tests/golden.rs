@@ -5,8 +5,12 @@
 //!
 //! The files are written by `cargo test --test golden --all-features -- --ignored regenerate`.
 //! Run that only when the format changes on purpose; a changed file is a format break.
+//!
+//! The writer must reproduce the plain and LZ4 files byte for byte. A zstd file is only checked by
+//! the cells it decodes to, because libzstd's output can change between its versions without the
+//! format changing.
 
-use clivid::{Cell, FrameKind, Mode, Rgb, Video, Writer};
+use clivid::{Cell, Compression, FrameKind, Mode, Rgb, Video, Writer};
 use std::path::PathBuf;
 
 const COLS: u16 = 6;
@@ -51,14 +55,13 @@ fn scene(mode: Mode) -> Vec<Vec<Cell>> {
 	frames
 }
 
-fn write_scene(mode: Mode, lz4: bool) -> Vec<u8> {
-	let mut w = Writer::new(mode, COLS, ROWS, palette(), DEFAULT_DELAY).unwrap().keyframe_interval(KEY_INTERVAL).loop_count(LOOPS);
-	#[cfg(feature = "lz4")]
-	{
-		w = w.lz4(lz4);
-	}
-	#[cfg(not(feature = "lz4"))]
-	assert!(!lz4);
+fn write_scene(mode: Mode, compression: Compression) -> Vec<u8> {
+	let mut w = Writer::new(mode, COLS, ROWS, palette(), DEFAULT_DELAY)
+		.unwrap()
+		.keyframe_interval(KEY_INTERVAL)
+		.loop_count(LOOPS)
+		.compression(compression)
+		.unwrap();
 	for (cells, delay) in scene(mode).iter().zip(DELAYS) {
 		w.push_frame(cells, delay).unwrap();
 	}
@@ -84,26 +87,27 @@ fn long_skip() -> Vec<Vec<Cell>> {
 	frames
 }
 
-fn write_long_skip(lz4: bool) -> Vec<u8> {
-	let mut w = Writer::new(Mode::HalfBlock, LONG_COLS, LONG_ROWS, palette(), 40).unwrap();
-	#[cfg(feature = "lz4")]
-	{
-		w = w.lz4(lz4);
-	}
-	#[cfg(not(feature = "lz4"))]
-	assert!(!lz4);
+fn write_long_skip(compression: Compression) -> Vec<u8> {
+	let mut w = Writer::new(Mode::HalfBlock, LONG_COLS, LONG_ROWS, palette(), 40).unwrap().compression(compression).unwrap();
 	for (cells, delay) in long_skip().iter().zip(LONG_DELAYS) {
 		w.push_frame(cells, delay).unwrap();
 	}
 	w.finish()
 }
 
-fn name(mode: Mode, lz4: bool) -> String {
-	format!("{}-{}.cvid", mode.name(), if lz4 { "lz4" } else { "plain" })
+fn suffix(compression: Compression) -> &'static str {
+	match compression {
+		Compression::None => "plain",
+		other => other.name(),
+	}
 }
 
-fn long_name(lz4: bool) -> String {
-	format!("long-skip-{}.cvid", if lz4 { "lz4" } else { "plain" })
+fn name(mode: Mode, compression: Compression) -> String {
+	format!("{}-{}.cvid", mode.name(), suffix(compression))
+}
+
+fn long_name(compression: Compression) -> String {
+	format!("long-skip-{}.cvid", suffix(compression))
 }
 
 /// What a golden file is expected to hold.
@@ -111,7 +115,7 @@ struct Expect<'a> {
 	mode: Mode,
 	cols: u16,
 	rows: u16,
-	lz4: bool,
+	compression: Compression,
 	default_delay: u16,
 	loops: u16,
 	delays: &'a [u16],
@@ -124,7 +128,7 @@ fn check(bytes: &[u8], want: &Expect) {
 	let h = video.header();
 	assert_eq!((h.mode, h.cols, h.rows), (want.mode, want.cols, want.rows));
 	assert_eq!((h.frame_count as usize, h.default_delay_ms, h.loop_count), (want.cells.len(), want.default_delay, want.loops));
-	assert_eq!(video.is_compressed(), want.lz4);
+	assert_eq!(video.compression(), want.compression);
 	assert_eq!(video.palette().collect::<Vec<_>>(), palette());
 
 	let mut decoder = video.decoder();
@@ -141,14 +145,21 @@ fn check(bytes: &[u8], want: &Expect) {
 	assert_eq!(seen, want.cells.len());
 }
 
-fn check_scene(mode: Mode, lz4: bool) {
-	let bytes = std::fs::read(dir().join(name(mode, lz4))).unwrap();
+/// Whether this build can write the method, so that the writer can be compared with the file.
+fn can_write(compression: Compression) -> bool {
+	compression == Compression::None
+		|| (compression == Compression::Lz4 && cfg!(feature = "lz4"))
+		|| (compression == Compression::Zstd && cfg!(feature = "zstd-write"))
+}
+
+fn check_scene(mode: Mode, compression: Compression) {
+	let bytes = std::fs::read(dir().join(name(mode, compression))).unwrap();
 	let cells = scene(mode);
 	let want = Expect {
 		mode,
 		cols: COLS,
 		rows: ROWS,
-		lz4,
+		compression,
 		default_delay: DEFAULT_DELAY,
 		loops: LOOPS,
 		delays: &DELAYS,
@@ -156,20 +167,29 @@ fn check_scene(mode: Mode, lz4: bool) {
 		cells: &cells,
 	};
 	check(&bytes, &want);
-	// The writer still produces the file byte for byte. This may change on purpose, but
-	// then the files need regenerating and the change is a format change.
-	assert_eq!(bytes, write_scene(mode, lz4), "{} no longer matches the writer", name(mode, lz4));
+	if !can_write(compression) {
+		return;
+	}
+	let written = write_scene(mode, compression);
+	if compression == Compression::Zstd {
+		// The bytes depend on the libzstd version; what they decode to must not.
+		check(&written, &want);
+	} else {
+		// The writer still produces the file byte for byte. This may change on purpose, but
+		// then the files need regenerating and the change is a format change.
+		assert_eq!(bytes, written, "{} no longer matches the writer", name(mode, compression));
+	}
 }
 
-fn check_long_skip(lz4: bool) {
-	let bytes = std::fs::read(dir().join(long_name(lz4))).unwrap();
+fn check_long_skip(compression: Compression) {
+	let bytes = std::fs::read(dir().join(long_name(compression))).unwrap();
 	let kinds = [FrameKind::Key, FrameKind::Delta, FrameKind::Delta];
 	let cells = long_skip();
 	let want = Expect {
 		mode: Mode::HalfBlock,
 		cols: LONG_COLS,
 		rows: LONG_ROWS,
-		lz4,
+		compression,
 		default_delay: 40,
 		loops: 0,
 		delays: &LONG_DELAYS,
@@ -177,30 +197,47 @@ fn check_long_skip(lz4: bool) {
 		cells: &cells,
 	};
 	check(&bytes, &want);
-	assert_eq!(bytes, write_long_skip(lz4), "{} no longer matches the writer", long_name(lz4));
+	if !can_write(compression) {
+		return;
+	}
+	let written = write_long_skip(compression);
+	if compression == Compression::Zstd {
+		check(&written, &want);
+	} else {
+		assert_eq!(bytes, written, "{} no longer matches the writer", long_name(compression));
+	}
 }
 
 #[test]
 fn plain_files_parse_to_known_cells() {
 	for mode in Mode::ALL {
-		check_scene(mode, false);
+		check_scene(mode, Compression::None);
 	}
-	check_long_skip(false);
+	check_long_skip(Compression::None);
 }
 
 #[test]
 #[cfg(feature = "lz4")]
 fn lz4_files_parse_to_known_cells() {
 	for mode in Mode::ALL {
-		check_scene(mode, true);
+		check_scene(mode, Compression::Lz4);
 	}
-	check_long_skip(true);
+	check_long_skip(Compression::Lz4);
+}
+
+#[test]
+#[cfg(feature = "zstd")]
+fn zstd_files_parse_to_known_cells() {
+	for mode in Mode::ALL {
+		check_scene(mode, Compression::Zstd);
+	}
+	check_long_skip(Compression::Zstd);
 }
 
 /// The scene and the long skip really cover what the files are meant to cover.
 #[test]
 fn scenes_exercise_the_format() {
-	let plain = write_scene(Mode::HalfBlock, false);
+	let plain = write_scene(Mode::HalfBlock, Compression::None);
 	let video = Video::parse(&plain).unwrap();
 	let kinds: Vec<_> = video.frames().map(|f| f.unwrap().kind).collect();
 	assert_eq!(kinds, KINDS);
@@ -213,20 +250,21 @@ fn scenes_exercise_the_format() {
 #[ignore = "rewrites the golden files; run by hand when the format changes on purpose"]
 fn regenerate() {
 	std::fs::create_dir_all(dir()).unwrap();
-	for mode in Mode::ALL {
-		std::fs::write(dir().join(name(mode, false)), write_scene(mode, false)).unwrap();
-		#[cfg(feature = "lz4")]
-		std::fs::write(dir().join(name(mode, true)), write_scene(mode, true)).unwrap();
+	for compression in [Compression::None, Compression::Lz4, Compression::Zstd] {
+		if !can_write(compression) {
+			continue;
+		}
+		for mode in Mode::ALL {
+			std::fs::write(dir().join(name(mode, compression)), write_scene(mode, compression)).unwrap();
+		}
+		std::fs::write(dir().join(long_name(compression)), write_long_skip(compression)).unwrap();
 	}
-	std::fs::write(dir().join(long_name(false)), write_long_skip(false)).unwrap();
-	#[cfg(feature = "lz4")]
-	std::fs::write(dir().join(long_name(true)), write_long_skip(true)).unwrap();
 }
 
 /// Two promises the format description makes about what a reader does with extras.
 #[test]
 fn readers_ignore_trailing_bytes_and_reject_unknown_flags() {
-	let mut bytes = write_scene(Mode::HalfBlock, false);
+	let mut bytes = write_scene(Mode::HalfBlock, Compression::None);
 	let want = scene(Mode::HalfBlock);
 	bytes.extend_from_slice(b"trailing garbage");
 	let video = Video::parse(&bytes).unwrap();
@@ -236,7 +274,7 @@ fn readers_ignore_trailing_bytes_and_reject_unknown_flags() {
 	}
 	assert_eq!(decoder.cells(), want.last().unwrap().as_slice());
 
-	let mut flagged = write_scene(Mode::HalfBlock, false);
+	let mut flagged = write_scene(Mode::HalfBlock, Compression::None);
 	flagged[20] |= 0x80;
 	assert!(Video::parse(&flagged).is_err());
 }

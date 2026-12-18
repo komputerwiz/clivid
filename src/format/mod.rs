@@ -7,10 +7,12 @@
 //!   magic "CVID", version u8 (1), mode u8, cols u16, rows u16, frame_count u32,
 //!   default_delay_ms u16, loop_count u16 (0 = forever), palette_len u16, flags u8
 //!   mode:  0 half, 1 quadrant, 2 braille, 3 ascii, 4 sextant, 5 octant
-//!   flags: bit 0 = frame data is LZ4 compressed, bit 1 = cells are stored as planes
+//!   flags: bit 0 = frame data is LZ4 compressed, bit 1 = cells are stored as planes,
+//!          bit 2 = frame data is zstd compressed (never together with bit 0)
 //! Palette: palette_len x (r, g, b), at most 256 entries
 //! Frame data: the frames below, or with flag bit 0 (LZ4) a u32 uncompressed length
-//!   followed by the frames as a single LZ4 block
+//!   followed by the frames as a single LZ4 block, or with flag bit 2 (zstd) a u32
+//!   uncompressed length followed by the frames as a single zstd frame
 //! Frames, each: delay_ms u16 (0 = default), kind u8 (0 key, 1 delta), payload_len u32, payload
 //!   key payload:   cols*rows cells, row by row
 //!   delta payload: repeated (skip u16, count u16, count cells)
@@ -30,8 +32,8 @@
 //!   must accept it.
 //! - With flag bit 1, the `n` cells of a key frame, or of each delta run, are stored as `n`
 //!   glyphs, then `n` foreground indices, then `n` background indices. Writers set it with
-//!   LZ4 because planes compress far better than interleaved cells. Each flag stands alone
-//!   in the reader.
+//!   any compression because planes compress far better than interleaved cells. Each flag
+//!   stands alone in the reader, except that bits 0 and 2 together are corrupt.
 //! - The first frame is a key frame (`Writer` guarantees it; seeking rejects a file where it
 //!   is not). Later key frames are the writer's choice. Bytes after the last frame are
 //!   ignored.
@@ -51,10 +53,12 @@
 //!
 //! The version byte is 1 and stays 1 until a layout change needs it.
 
+mod compression;
 mod header;
 mod reader;
 mod writer;
 
+pub use compression::{Compression, DEFAULT_ZSTD_LEVEL};
 pub use header::Header;
 pub use reader::{Decoder, Frame, FrameCursor, FrameKind, Frames, Video};
 pub use writer::Writer;

@@ -5,8 +5,8 @@
 
 mod common;
 
-use clivid::Video;
 use clivid::encode::{EncodeOptions, encode, source};
+use clivid::{Compression, Video};
 use common::make_test_video as make_video;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -56,6 +56,33 @@ fn a_video_longer_than_the_palette_sample_encodes_every_frame() {
 		decoder.apply(&frame).unwrap();
 	}
 	assert_eq!(total_ms, 30_000);
+}
+
+/// Every frame's cells, as a decoder shows them after the frame.
+fn all_cells(video: &Video) -> Vec<Vec<clivid::Cell>> {
+	let mut decoder = video.decoder();
+	video
+		.frames()
+		.map(|frame| {
+			decoder.apply(&frame.unwrap()).unwrap();
+			decoder.cells().to_vec()
+		})
+		.collect()
+}
+
+#[test]
+fn zstd_output_shows_the_same_cells_as_plain_output() {
+	let Some(input) = make_video("stream-zstd.mp4", 5) else { return };
+	let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
+	let (plain, packed) = (tmp.join("stream-zstd-plain.cvid"), tmp.join("stream-zstd.cvid"));
+	run_cli(&input, &plain, &[]);
+	run_cli(&input, &packed, &["--compress", "zstd", "--zstd-level", "5"]);
+
+	let (plain, packed) = (std::fs::read(plain).unwrap(), std::fs::read(packed).unwrap());
+	let (a, b) = (Video::parse(&plain).unwrap(), Video::parse(&packed).unwrap());
+	assert_eq!((a.compression(), b.compression()), (Compression::None, Compression::Zstd));
+	assert!(packed.len() < plain.len());
+	assert_eq!(all_cells(&a), all_cells(&b));
 }
 
 #[test]

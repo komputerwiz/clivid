@@ -7,7 +7,8 @@
 //! Changing the size of a clip needs image scaling, so it is `encode::resize` (behind the
 //! `encode` feature), not a method here.
 
-use crate::{Cell, Error, Mode, Result, Rgb, Video, Writer};
+use crate::format::DEFAULT_ZSTD_LEVEL;
+use crate::{Cell, Compression, Error, Mode, Result, Rgb, Video, Writer};
 
 /// One frame of a [`Clip`]: a full grid of cells and how long to show it.
 ///
@@ -60,20 +61,23 @@ pub struct Clip {
 pub struct WriteOptions {
 	/// Frames between forced key frames.
 	pub keyframe_interval: u32,
-	/// Compress with LZ4. Needs the `lz4` feature.
-	pub lz4: bool,
+	/// How to compress the frame data. LZ4 needs the `lz4` feature and zstd the `zstd-write` feature.
+	pub compression: Compression,
+	/// The zstd level, 1 to 22. It only matters with [`Compression::Zstd`].
+	pub zstd_level: i32,
 }
 
 impl WriteOptions {
 	setters! {
 		set keyframe_interval: u32,
-		set lz4: bool,
+		set compression: Compression,
+		set zstd_level: i32,
 	}
 }
 
 impl Default for WriteOptions {
 	fn default() -> Self {
-		Self { keyframe_interval: 60, lz4: false }
+		Self { keyframe_interval: 60, compression: Compression::None, zstd_level: DEFAULT_ZSTD_LEVEL }
 	}
 }
 
@@ -252,15 +256,9 @@ impl Clip {
 		let (palette, remap) = self.compacted_palette();
 		let mut writer = Writer::new(self.mode, self.cols, self.rows, palette, self.default_delay_ms)?
 			.keyframe_interval(opts.keyframe_interval)
-			.loop_count(self.loop_count);
-		if opts.lz4 {
-			#[cfg(feature = "lz4")]
-			{
-				writer = writer.lz4(true);
-			}
-			#[cfg(not(feature = "lz4"))]
-			return Err(Error::FeatureDisabled("lz4"));
-		}
+			.loop_count(self.loop_count)
+			.zstd_level(opts.zstd_level)
+			.compression(opts.compression)?;
 
 		let mut cells = Vec::new();
 		for frame in &self.frames {
@@ -459,9 +457,9 @@ mod tests {
 	#[test]
 	fn lz4_output_reads_back_the_same() {
 		let c = clip(&[100, 50, 200]);
-		let bytes = c.to_bytes(&WriteOptions { lz4: true, ..Default::default() }).unwrap();
+		let bytes = c.to_bytes(&WriteOptions::default().compression(Compression::Lz4)).unwrap();
 		let video = Video::parse(&bytes).unwrap();
-		assert!(video.is_compressed());
+		assert_eq!(video.compression(), Compression::Lz4);
 		assert_eq!(Clip::from_video(&video).unwrap(), c);
 	}
 
@@ -469,7 +467,25 @@ mod tests {
 	#[test]
 	fn lz4_output_needs_the_feature() {
 		let c = clip(&[100]);
-		let err = c.to_bytes(&WriteOptions { lz4: true, ..Default::default() }).unwrap_err();
+		let err = c.to_bytes(&WriteOptions::default().compression(Compression::Lz4)).unwrap_err();
 		assert_eq!(err, Error::FeatureDisabled("lz4"));
+	}
+
+	#[cfg(feature = "zstd-write")]
+	#[test]
+	fn zstd_output_reads_back_the_same() {
+		let c = clip(&[100, 50, 200]);
+		let bytes = c.to_bytes(&WriteOptions::default().compression(Compression::Zstd).zstd_level(3)).unwrap();
+		let video = Video::parse(&bytes).unwrap();
+		assert_eq!(video.compression(), Compression::Zstd);
+		assert_eq!(Clip::from_video(&video).unwrap(), c);
+	}
+
+	#[cfg(not(feature = "zstd-write"))]
+	#[test]
+	fn zstd_output_needs_the_feature() {
+		let c = clip(&[100]);
+		let err = c.to_bytes(&WriteOptions::default().compression(Compression::Zstd)).unwrap_err();
+		assert_eq!(err, Error::FeatureDisabled("zstd-write"));
 	}
 }

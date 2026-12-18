@@ -31,7 +31,7 @@ jobs:
       - run: cargo test --no-default-features
       - name: Build each feature on its own
         run: |
-          for feature in term ratatui lz4 encode cli; do
+          for feature in term ratatui lz4 zstd zstd-write encode cli; do
             cargo build --no-default-features --features "$feature"
           done
 
