@@ -24,9 +24,9 @@ fn encodes_mp4_at_requested_fps() {
 	let frames = source::load_auto(&path, &o, &video_opts).unwrap();
 
 	assert_eq!(frames.len(), 5);
-	assert!(frames.iter().all(|(_, delay)| *delay == 200));
+	assert!(frames.iter().all(|f| f.delay_ms() == 200));
 	// 160x90 into 40x12 cells: width-limited, 40 columns and 90/160*40/2 = 11.25 -> 11 rows.
-	assert_eq!(frames[0].0.dimensions(), (40, 22));
+	assert_eq!((frames[0].width(), frames[0].height()), (40, 22));
 
 	let bytes = encode(&frames, &o).unwrap();
 	let video = Video::parse(&bytes).unwrap();
@@ -54,7 +54,7 @@ fn fractional_fps_delays_do_not_drift() {
 	let Some(path) = make_video("clivid-fps.mp4") else { return };
 	let video_opts = source::VideoOptions::default().fps(3.0);
 	let frames = source::load_auto(&path, &opts(Mode::HalfBlock), &video_opts).unwrap();
-	let total: u32 = frames.iter().map(|(_, d)| *d as u32).sum();
+	let total: u32 = frames.iter().map(|f| f.delay_ms() as u32).sum();
 	// 3 frames of 333.33ms: delays are 333, 334, 333 and sum exactly.
 	assert_eq!(frames.len(), 3);
 	assert_eq!(total, 1000);
@@ -88,12 +88,11 @@ fn a_streamed_video_encodes_like_a_loaded_one() {
 
 	// Two passes through the stream, as the command line does, give the same file as encoding
 	// all the frames at once.
-	let (width, height) = loaded[0].0.dimensions();
-	let samples: Vec<_> = source::stream_video(&path, &o, &video_opts).unwrap().map(|f| f.unwrap().0).collect();
+	let (width, height) = (loaded[0].width(), loaded[0].height());
+	let samples: Vec<_> = source::stream_video(&path, &o, &video_opts).unwrap().map(|f| f.unwrap()).collect();
 	let mut encoder = Encoder::new(width, height, samples, &o).unwrap();
 	for frame in source::stream_video(&path, &o, &video_opts).unwrap() {
-		let (img, delay) = frame.unwrap();
-		encoder.push(&img, delay).unwrap();
+		encoder.push(&frame.unwrap()).unwrap();
 	}
 	assert_eq!(encoder.finish(), encode(&loaded, &o).unwrap());
 }

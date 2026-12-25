@@ -174,6 +174,8 @@ let opts = EncodeOptions::default().mode(Mode::Octant).max_cols(100).max_rows(30
 
 ### Encoding a long video
 
+Source frames are `encode::RgbaFrame`s: RGBA bytes with a size and a delay, built with `RgbaFrame::new` from your own pixels or read by the `source` functions. The `image` crate is used inside the encoder but is not part of clivid's API, so it can be upgraded without a breaking release.
+
 `encode::encode` takes every frame at once. To encode frames as they arrive, build an `encode::Encoder` and push them one at a time. The palette is written at the start of the file, so it has to be chosen first, from sample frames you pass to `Encoder::new`: all of them for a short clip, or an even spread of a long one. `source::stream_video` gives the frames of a video as `ffmpeg` produces them, which suits both passes. `clivid encode` does exactly this; see `encode_video` in `src/main.rs`.
 
 ### Standalone terminal player

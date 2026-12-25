@@ -2,16 +2,13 @@
 //!
 //! Video is decoded by running the `ffmpeg` executable, which must be on `PATH`.
 
-use super::{EncodeOptions, pixel_size};
+use super::{EncodeOptions, RgbaFrame, pixel_size};
 use image::{AnimationDecoder, ImageFormat, RgbaImage, codecs::gif::GifDecoder};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Seek};
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::thread::JoinHandle;
-
-/// A decoded frame and its display time in ms (0 = use the encoder's default).
-pub type TimedFrame = (RgbaImage, u16);
 
 /// Delay used when a GIF frame specifies none; matches what browsers do.
 const GIF_FALLBACK_DELAY_MS: u16 = 100;
@@ -20,8 +17,9 @@ const GIF_FALLBACK_DELAY_MS: u16 = 100;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum LoadError {
-	/// The image or GIF could not be decoded.
-	Image(image::ImageError),
+	/// The image or GIF could not be decoded. The error comes from the decoder behind it, which
+	/// is not part of this crate's API, so it is only available as a trait object.
+	Decode(Box<dyn std::error::Error + Send + Sync>),
 	/// The file could not be read.
 	Io(io::Error),
 	/// `ffmpeg` is missing, failed, or produced unusable output.
@@ -31,19 +29,25 @@ pub enum LoadError {
 impl fmt::Display for LoadError {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
-			LoadError::Image(e) => write!(f, "{e}"),
+			LoadError::Decode(e) => write!(f, "{e}"),
 			LoadError::Io(e) => write!(f, "{e}"),
 			LoadError::Ffmpeg(msg) => write!(f, "ffmpeg: {msg}"),
 		}
 	}
 }
 
-impl std::error::Error for LoadError {}
-
-impl From<image::ImageError> for LoadError {
-	fn from(e: image::ImageError) -> Self {
-		LoadError::Image(e)
+impl std::error::Error for LoadError {
+	fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+		match self {
+			LoadError::Decode(e) => Some(e.as_ref()),
+			LoadError::Io(e) => Some(e),
+			_ => None,
+		}
 	}
+}
+
+fn decode_error(e: image::ImageError) -> LoadError {
+	LoadError::Decode(Box::new(e))
 }
 
 impl From<io::Error> for LoadError {
@@ -84,12 +88,8 @@ impl Default for VideoOptions {
 ///
 /// This holds every frame in memory. For a long video, use [`stream_video`] with
 /// [`Encoder`](super::Encoder) instead.
-pub fn load_auto(path: &Path, opts: &EncodeOptions, video: &VideoOptions) -> Result<Vec<TimedFrame>, LoadError> {
-	if is_image(path)? {
-		Ok(load_from_reader(BufReader::new(std::fs::File::open(path)?))?)
-	} else {
-		stream_video(path, opts, video)?.collect()
-	}
+pub fn load_auto(path: &Path, opts: &EncodeOptions, video: &VideoOptions) -> Result<Vec<RgbaFrame>, LoadError> {
+	if is_image(path)? { load_from_reader(BufReader::new(std::fs::File::open(path)?)) } else { stream_video(path, opts, video)?.collect() }
 }
 
 /// Whether the file is a PNG, JPEG or GIF, which [`load`] reads directly. Anything else is
@@ -111,20 +111,20 @@ pub fn stream_video(path: &Path, opts: &EncodeOptions, video: &VideoOptions) -> 
 }
 
 /// Load an image file. Animated GIFs yield every frame, other formats yield one.
-pub fn load(path: &Path) -> image::ImageResult<Vec<TimedFrame>> {
+pub fn load(path: &Path) -> Result<Vec<RgbaFrame>, LoadError> {
 	let file = BufReader::new(std::fs::File::open(path)?);
 	load_from_reader(file)
 }
 
 /// Decode PNG, JPEG or GIF data. A GIF gives every frame with its own delay; the others give
 /// one frame with a delay of 0.
-pub fn load_from_reader(mut reader: impl BufRead + Seek) -> image::ImageResult<Vec<TimedFrame>> {
-	let format = image::guess_format(peek(&mut reader)?.as_slice())?;
+pub fn load_from_reader(mut reader: impl BufRead + Seek) -> Result<Vec<RgbaFrame>, LoadError> {
+	let format = image::guess_format(peek(&mut reader)?.as_slice()).map_err(decode_error)?;
 	if format == ImageFormat::Gif {
 		return load_gif(reader);
 	}
-	let img = image::load(reader, format)?;
-	Ok(vec![(img.to_rgba8(), 0)])
+	let img = image::load(reader, format).map_err(decode_error)?;
+	Ok(vec![RgbaFrame::from_image(img.to_rgba8(), 0)])
 }
 
 /// Read the first few bytes for format detection, then rewind.
@@ -136,16 +136,16 @@ fn peek(reader: &mut (impl BufRead + Seek)) -> io::Result<Vec<u8>> {
 	Ok(head)
 }
 
-fn load_gif(reader: impl BufRead + Seek) -> image::ImageResult<Vec<TimedFrame>> {
-	let decoder = GifDecoder::new(reader)?;
+fn load_gif(reader: impl BufRead + Seek) -> Result<Vec<RgbaFrame>, LoadError> {
+	let decoder = GifDecoder::new(reader).map_err(decode_error)?;
 	let mut frames = Vec::new();
 	// The decoder composites each frame onto the full canvas, honoring disposal methods.
 	for frame in decoder.into_frames() {
-		let frame = frame?;
+		let frame = frame.map_err(decode_error)?;
 		let (numer, denom) = frame.delay().numer_denom_ms();
 		let ms = (numer as u64 / denom.max(1) as u64).min(u16::MAX as u64) as u16;
 		let delay = if ms == 0 { GIF_FALLBACK_DELAY_MS } else { ms };
-		frames.push((frame.into_buffer(), delay));
+		frames.push(RgbaFrame::from_image(frame.into_buffer(), delay));
 	}
 	Ok(frames)
 }
@@ -165,7 +165,7 @@ pub(crate) fn probe_size(path: &Path, start: Option<f64>) -> Result<(u32, u32), 
 
 /// Decode a video with `ffmpeg`. With `size`, frames are scaled to exactly that many
 /// pixels; otherwise they keep the source size.
-pub fn load_video(path: &Path, opts: &VideoOptions, size: Option<(u32, u32)>) -> Result<Vec<TimedFrame>, LoadError> {
+pub fn load_video(path: &Path, opts: &VideoOptions, size: Option<(u32, u32)>) -> Result<Vec<RgbaFrame>, LoadError> {
 	video_frames(path, opts, size)?.collect()
 }
 
@@ -214,7 +214,7 @@ fn video_frames(path: &Path, opts: &VideoOptions, size: Option<(u32, u32)>) -> R
 
 impl VideoFrames {
 	/// After the last frame: wait for `ffmpeg` and report how it ended, if badly.
-	fn finish(&mut self) -> Option<Result<TimedFrame, LoadError>> {
+	fn finish(&mut self) -> Option<Result<RgbaFrame, LoadError>> {
 		self.done = true;
 		let status = match self.child.wait() {
 			Ok(status) => status,
@@ -231,7 +231,7 @@ impl VideoFrames {
 	}
 
 	/// After a failure to read: stop `ffmpeg` and report the failure.
-	fn fail(&mut self, error: LoadError) -> Option<Result<TimedFrame, LoadError>> {
+	fn fail(&mut self, error: LoadError) -> Option<Result<RgbaFrame, LoadError>> {
 		self.done = true;
 		let _ = self.child.kill();
 		let _ = self.child.wait();
@@ -240,7 +240,7 @@ impl VideoFrames {
 }
 
 impl Iterator for VideoFrames {
-	type Item = Result<TimedFrame, LoadError>;
+	type Item = Result<RgbaFrame, LoadError>;
 
 	fn next(&mut self) -> Option<Self::Item> {
 		if self.done {
@@ -257,7 +257,7 @@ impl Iterator for VideoFrames {
 		let delay = ((n + 1.0) * 1000.0 / self.fps).round() - (n * 1000.0 / self.fps).round();
 		let img = RgbaImage::from_raw(self.width, self.height, self.buf.clone()).expect("buffer matches dimensions");
 		self.count += 1;
-		Some(Ok((img, delay.clamp(1.0, u16::MAX as f64) as u16)))
+		Some(Ok(RgbaFrame::from_image(img, delay.clamp(1.0, u16::MAX as f64) as u16)))
 	}
 }
 

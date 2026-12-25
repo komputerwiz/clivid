@@ -1,18 +1,18 @@
 #![cfg(feature = "encode")]
 
 use clivid::edit::WriteOptions;
-use clivid::encode::{self, EncodeOptions};
+use clivid::encode::{self, EncodeOptions, RgbaFrame};
 use clivid::{Clip, Compression, Mode, Video};
 use image::{Rgba, RgbaImage};
 
 /// Six 48x48 frames with a bar moving across a gradient, 100 ms each.
-fn source() -> Vec<(RgbaImage, u16)> {
+fn source() -> Vec<RgbaFrame> {
 	(0..6u32)
 		.map(|n| {
 			let img = RgbaImage::from_fn(48, 48, |x, y| {
 				if x / 8 == n { Rgba([255, 255, 255, 255]) } else { Rgba([(x * 5) as u8, (y * 5) as u8, 60, 255]) }
 			});
-			(img, 100)
+			RgbaFrame::new(48, 48, img.into_raw(), 100).unwrap()
 		})
 		.collect()
 }

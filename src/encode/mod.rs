@@ -2,10 +2,12 @@
 
 mod cells;
 mod dither;
+mod frame;
 mod palette;
 pub mod source;
 
 pub use dither::Dither;
+pub use frame::RgbaFrame;
 
 use crate::format::DEFAULT_ZSTD_LEVEL;
 use crate::{Cell, Clip, Compression, Error, Mode, Rgb, Writer};
@@ -82,22 +84,22 @@ impl Default for EncodeOptions {
 	}
 }
 
-/// Encode one or more frames (each with a delay in ms; 0 = default).
+/// Encode one or more frames, each shown for its own delay (0 = the default delay).
 ///
 /// All frames are scaled to the size derived from the first one. This holds every frame in
 /// memory; for a long video build an [`Encoder`] and push the frames one at a time.
-pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Result<Vec<u8>> {
-	let Some((first, _)) = frames.first() else {
+pub fn encode(frames: &[RgbaFrame], opts: &EncodeOptions) -> crate::Result<Vec<u8>> {
+	let Some(first) = frames.first() else {
 		return Err(Error::NoFrames);
 	};
 	// Every frame is in memory anyway, so scale each once and use it for both the palette and
 	// the cells, instead of scaling twice as `Encoder::new` followed by `push` would.
 	let (cols, rows) = fit(first.width(), first.height(), opts);
 	let (ppx, ppy) = opts.mode.pixels_per_cell();
-	let scaled: Vec<RgbImage> = frames.iter().map(|(img, _)| scale(img, cols * ppx, rows * ppy)).collect();
+	let scaled: Vec<RgbImage> = frames.iter().map(|f| scale(f.image(), cols * ppx, rows * ppy)).collect();
 	let mut encoder = Encoder::start(cols, rows, scaled.iter(), opts)?;
-	for (img, (_, delay)) in scaled.iter().zip(frames) {
-		encoder.push_scaled(img, *delay)?;
+	for (img, frame) in scaled.iter().zip(frames) {
+		encoder.push_scaled(img, frame.delay_ms())?;
 	}
 	Ok(encoder.finish())
 }
@@ -110,16 +112,17 @@ pub fn encode(frames: &[(RgbaImage, u16)], opts: &EncodeOptions) -> crate::Resul
 /// quantized to that palette, so colors that no sample had are matched to the nearest one.
 ///
 /// ```
-/// use clivid::encode::{EncodeOptions, Encoder};
-/// use image::RgbaImage;
+/// use clivid::encode::{EncodeOptions, Encoder, RgbaFrame};
 ///
 /// # fn main() -> clivid::Result<()> {
-/// let frames: Vec<RgbaImage> = (0..3u8).map(|i| RgbaImage::from_pixel(40, 20, image::Rgba([i * 80, 40, 200, 255]))).collect();
+/// let frames = (0..3u8)
+///     .map(|i| RgbaFrame::new(40, 20, [i * 80, 40, 200, 255].repeat(40 * 20), 100))
+///     .collect::<Result<Vec<_>, _>>()?;
 /// let opts = EncodeOptions::default().max_cols(20).max_rows(5);
 ///
-/// let mut encoder = Encoder::new(40, 20, frames.iter(), &opts)?;
+/// let mut encoder = Encoder::new(40, 20, &frames, &opts)?;
 /// for frame in &frames {
-///     encoder.push(frame, 100)?;
+///     encoder.push(frame)?;
 /// }
 /// let bytes = encoder.finish();
 /// assert_eq!(clivid::Video::parse(&bytes)?.header().frame_count, 3);
@@ -141,18 +144,18 @@ impl Encoder {
 	/// `width` x `height` pixels, and every frame pushed later is scaled to it.
 	///
 	/// The palette is built from `samples`, which are scaled the same way as pushed frames. They
-	/// can be owned images or references, and there must be at least one
+	/// can be owned frames or references, and there must be at least one
 	/// ([`Error::NoFrames`] otherwise).
 	pub fn new<I>(width: u32, height: u32, samples: I, opts: &EncodeOptions) -> crate::Result<Encoder>
 	where
 		I: IntoIterator,
 		I::IntoIter: ExactSizeIterator,
-		I::Item: Borrow<RgbaImage>,
+		I::Item: Borrow<RgbaFrame>,
 	{
 		let samples = samples.into_iter();
 		let (cols, rows) = fit(width, height, opts);
 		let (ppx, ppy) = opts.mode.pixels_per_cell();
-		Self::start(cols, rows, samples.map(|img| scale(img.borrow(), cols * ppx, rows * ppy)), opts)
+		Self::start(cols, rows, samples.map(|frame| scale(frame.borrow().image(), cols * ppx, rows * ppy)), opts)
 	}
 
 	/// Start a file of `cols` x `rows` cells with a palette built from `scaled`, images that
@@ -183,9 +186,9 @@ impl Encoder {
 		Ok(Encoder { opts: opts.clone(), width, height, quant: Quantizer::new(palette), black, writer })
 	}
 
-	/// Encode one more frame, shown for `delay_ms` (0 = the default delay).
-	pub fn push(&mut self, frame: &RgbaImage, delay_ms: u16) -> crate::Result<()> {
-		self.push_scaled(&scale(frame, self.width, self.height), delay_ms)
+	/// Encode one more frame, shown for its own delay (0 = the default delay).
+	pub fn push(&mut self, frame: &RgbaFrame) -> crate::Result<()> {
+		self.push_scaled(&scale(frame.image(), self.width, self.height), frame.delay_ms())
 	}
 
 	/// Encode a frame that is already at the pixel size of the cell grid.

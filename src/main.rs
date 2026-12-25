@@ -396,7 +396,7 @@ fn encode_video(
 	.with_message("0:00");
 	let mut sample = Thinned::new(PALETTE_FRAMES);
 	for frame in source::stream_video(input, opts, video_opts)? {
-		sample.push(frame?.0);
+		sample.push(frame?);
 		reading.inc(1);
 		reading.set_message(clock(reading.position() as f64 / video_opts.fps));
 	}
@@ -414,8 +414,7 @@ fn encode_video(
 		.with_finish(ProgressFinish::AndClear);
 	let mut frames = 0;
 	for frame in source::stream_video(input, opts, video_opts)? {
-		let (img, delay) = frame?;
-		encoder.push(&img, delay)?;
+		encoder.push(&frame?)?;
 		frames += 1;
 		encoding.inc(1);
 	}

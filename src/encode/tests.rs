@@ -18,15 +18,19 @@ const WHITE: Rgb = Rgb::new(255, 255, 255);
 const BLACK: Rgb = Rgb::new(0, 0, 0);
 
 /// Frames with a moving gradient, in colors that change from frame to frame.
-fn gradient_frames(count: u8) -> Vec<(RgbaImage, u16)> {
+fn gradient_frames(count: u8) -> Vec<RgbaFrame> {
 	(0..count)
 		.map(|n| {
-			(
-				RgbaImage::from_fn(24, 16, |x, y| image::Rgba([(x * 8 + n as u32 * 10).min(255) as u8, (y * 14) as u8, 255 - n * 30, 255])),
-				40 + n as u16,
-			)
+			let img =
+				RgbaImage::from_fn(24, 16, |x, y| image::Rgba([(x * 8 + n as u32 * 10).min(255) as u8, (y * 14) as u8, 255 - n * 30, 255]));
+			RgbaFrame::from_image(img, 40 + n as u16)
 		})
 		.collect()
+}
+
+/// A frame with the default delay.
+fn frame(img: RgbaImage) -> RgbaFrame {
+	RgbaFrame::from_image(img, 0)
 }
 
 #[test]
@@ -39,9 +43,9 @@ fn an_encoder_fed_every_frame_matches_encode() {
 		}
 		for compression in methods {
 			let o = opts(mode, 12, 4).compression(compression);
-			let mut encoder = Encoder::new(24, 16, frames.iter().map(|(img, _)| img), &o).unwrap();
-			for (img, delay) in &frames {
-				encoder.push(img, *delay).unwrap();
+			let mut encoder = Encoder::new(24, 16, &frames, &o).unwrap();
+			for f in &frames {
+				encoder.push(f).unwrap();
 			}
 			assert_eq!(encoder.finish(), encode(&frames, &o).unwrap(), "{} {compression:?}", mode.name());
 		}
@@ -53,10 +57,10 @@ fn an_encoder_takes_owned_samples_and_a_subset_of_the_frames() {
 	let frames = gradient_frames(6);
 	let o = opts(Mode::Quadrant, 12, 4).colors(16);
 	// Samples from the first and last frame only; every frame is still encoded.
-	let samples = vec![frames[0].0.clone(), frames[5].0.clone()];
+	let samples = vec![frames[0].clone(), frames[5].clone()];
 	let mut encoder = Encoder::new(24, 16, samples, &o).unwrap();
-	for (img, delay) in &frames {
-		encoder.push(img, *delay).unwrap();
+	for f in &frames {
+		encoder.push(f).unwrap();
 	}
 	let bytes = encoder.finish();
 	let video = Video::parse(&bytes).unwrap();
@@ -72,7 +76,7 @@ fn an_encoder_takes_owned_samples_and_a_subset_of_the_frames() {
 
 #[test]
 fn an_encoder_needs_at_least_one_sample() {
-	let none: Vec<RgbaImage> = Vec::new();
+	let none: Vec<RgbaFrame> = Vec::new();
 	assert!(matches!(Encoder::new(4, 4, none, &opts(Mode::HalfBlock, 4, 2)), Err(Error::NoFrames)));
 }
 
@@ -80,7 +84,7 @@ fn an_encoder_needs_at_least_one_sample() {
 fn encodes_two_tone_image() {
 	// Left half red, right half blue, 4x4 pixels -> 4 cols x 2 rows.
 	let img = RgbaImage::from_fn(4, 4, |x, _| if x < 2 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) });
-	let bytes = encode(&[(img, 0)], &opts(Mode::HalfBlock, 4, 2)).unwrap();
+	let bytes = encode(&[frame(img)], &opts(Mode::HalfBlock, 4, 2)).unwrap();
 
 	let (video, dec) = decode_first(&bytes);
 	assert_eq!((video.header().cols, video.header().rows), (4, 2));
@@ -97,7 +101,7 @@ fn sub_pixel_modes_recover_a_pattern() {
 		let img = RgbaImage::from_fn(ppx, ppy, |x, y| {
 			if pattern >> mode.bit(x, y) & 1 == 1 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) }
 		});
-		let bytes = encode(&[(img, 0)], &opts(mode, 1, 1)).unwrap();
+		let bytes = encode(&[frame(img)], &opts(mode, 1, 1)).unwrap();
 		let (video, dec) = decode_first(&bytes);
 		assert_eq!((video.header().cols, video.header().rows), (1, 1), "{mode:?}");
 		let cell = dec.cell(0, 0);
@@ -113,7 +117,7 @@ fn sub_pixel_fit_picks_better_of_two_splits() {
 	// should become the foreground, not be averaged away.
 	let img =
 		RgbaImage::from_fn(2, 2, |x, y| if (x, y) == (1, 1) { image::Rgba([200, 200, 0, 255]) } else { image::Rgba([10, 10, 10, 255]) });
-	let bytes = encode(&[(img, 0)], &opts(Mode::Quadrant, 1, 1)).unwrap();
+	let bytes = encode(&[frame(img)], &opts(Mode::Quadrant, 1, 1)).unwrap();
 	let (video, dec) = decode_first(&bytes);
 	let cell = dec.cell(0, 0);
 	// The bottom-right pixel is the highest bit, so it ends up in the background.
@@ -128,7 +132,7 @@ fn braille_lights_bright_pixels() {
 	let img = RgbaImage::from_fn(2, 4, |x, _| if x == 0 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) });
 	let mut o = opts(Mode::Braille, 1, 1);
 	o.dither = Dither::None;
-	let bytes = encode(&[(img.clone(), 0)], &o).unwrap();
+	let bytes = encode(&[frame(img.clone())], &o).unwrap();
 	let (video, dec) = decode_first(&bytes);
 	let cell = dec.cell(0, 0);
 	assert_eq!(Mode::Braille.glyph_char(cell.glyph), '⡇'); // dots 1, 2, 3, 7
@@ -136,7 +140,7 @@ fn braille_lights_bright_pixels() {
 	assert_eq!(video.color(cell.bg), BLACK);
 
 	o.invert = true;
-	let bytes = encode(&[(img, 0)], &o).unwrap();
+	let bytes = encode(&[frame(img)], &o).unwrap();
 	let (_, dec) = decode_first(&bytes);
 	assert_eq!(Mode::Braille.glyph_char(dec.cell(0, 0).glyph), '⢸'); // dots 4, 5, 6, 8
 }
@@ -144,7 +148,7 @@ fn braille_lights_bright_pixels() {
 #[test]
 fn ascii_maps_brightness_to_ramp() {
 	let img = RgbaImage::from_fn(2, 1, |x, _| if x == 0 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([255, 255, 255, 255]) });
-	let bytes = encode(&[(img, 0)], &opts(Mode::Ascii, 2, 1)).unwrap();
+	let bytes = encode(&[frame(img)], &opts(Mode::Ascii, 2, 1)).unwrap();
 	let (_, dec) = decode_first(&bytes);
 	assert_eq!(Mode::Ascii.glyph_char(dec.cell(0, 0).glyph), ' ');
 	assert_eq!(Mode::Ascii.glyph_char(dec.cell(1, 0).glyph), '@');
@@ -154,7 +158,7 @@ fn ascii_maps_brightness_to_ramp() {
 fn every_mode_produces_a_valid_video() {
 	let img = RgbaImage::from_fn(64, 48, |x, y| image::Rgba([(x * 4) as u8, (y * 5) as u8, 128, 255]));
 	for mode in Mode::ALL {
-		let bytes = encode(&[(img.clone(), 0), (img.clone(), 0)], &opts(mode, 20, 8)).unwrap();
+		let bytes = encode(&[frame(img.clone()), frame(img.clone())], &opts(mode, 20, 8)).unwrap();
 		let video = Video::parse(&bytes).unwrap();
 		assert_eq!(video.header().mode, mode);
 		let mut dec = video.decoder();
@@ -192,8 +196,9 @@ fn animated_gif_keeps_frames_and_delays() {
 	let frames = source::load_from_reader(Cursor::new(buf)).unwrap();
 	assert_eq!(frames.len(), 3);
 	// GIF stores centiseconds, so allow rounding to 10ms.
-	for ((_, got), want) in frames.iter().zip(delays) {
-		assert!((*got as i64 - want as i64).abs() <= 10, "{got} vs {want}");
+	for (f, want) in frames.iter().zip(delays) {
+		let got = f.delay_ms();
+		assert!((got as i64 - want as i64).abs() <= 10, "{got} vs {want}");
 	}
 
 	let bytes = encode(&frames, &opts(Mode::HalfBlock, 16, 8)).unwrap();
@@ -214,7 +219,7 @@ fn encoding_nothing_is_an_error() {
 fn rasterizing_and_fitting_again_reproduces_every_mode() {
 	let img = RgbaImage::from_fn(24, 24, |x, y| image::Rgba([(x * 10) as u8, (y * 10) as u8, ((x ^ y) * 9) as u8, 255]));
 	for mode in [Mode::HalfBlock, Mode::Quadrant, Mode::Sextant, Mode::Octant] {
-		let bytes = encode(&[(img.clone(), 0)], &opts(mode, 6, 3)).unwrap();
+		let bytes = encode(&[frame(img.clone())], &opts(mode, 6, 3)).unwrap();
 		let video = Video::parse(&bytes).unwrap();
 		let mut clip = Clip::from_video(&video).unwrap();
 		let before = clip.frames[0].cells.clone();
@@ -232,7 +237,7 @@ fn rasterizing_and_fitting_again_reproduces_every_mode() {
 fn resize_keeps_the_aspect_ratio_and_the_budget() {
 	let img = RgbaImage::from_fn(160, 90, |x, y| image::Rgba([(x * 2) as u8, (y * 3) as u8, 90, 255]));
 	for mode in Mode::ALL {
-		let bytes = encode(&[(img.clone(), 0), (img.clone(), 0)], &opts(mode, 40, 12)).unwrap();
+		let bytes = encode(&[frame(img.clone()), frame(img.clone())], &opts(mode, 40, 12)).unwrap();
 		let mut clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
 		let ratio = |c: &Clip| c.cols as f64 / (c.rows as f64 * 2.0);
 		let before = ratio(&clip);
@@ -256,7 +261,7 @@ fn resize_keeps_the_aspect_ratio_and_the_budget() {
 #[test]
 fn resize_can_grow_with_only_one_bound() {
 	let img = RgbaImage::from_fn(8, 8, |x, _| if x < 4 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) });
-	let bytes = encode(&[(img, 0)], &opts(Mode::HalfBlock, 4, 2)).unwrap();
+	let bytes = encode(&[frame(img)], &opts(Mode::HalfBlock, 4, 2)).unwrap();
 	let mut clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
 	assert_eq!((clip.cols, clip.rows), (4, 2));
 	resize(&mut clip, 8, u16::MAX, &EncodeOptions::default());
@@ -277,4 +282,24 @@ fn fit_keeps_aspect_ratio() {
 	assert_eq!(fit(10, 100, &o), (5, 24));
 	// The cell budget is never exceeded or collapsed to zero.
 	assert_eq!(fit(1000, 1, &o), (80, 1));
+}
+
+#[test]
+fn an_rgba_frame_checks_its_buffer() {
+	assert!(RgbaFrame::new(2, 2, vec![0; 16], 5).is_ok());
+	assert!(matches!(RgbaFrame::new(2, 2, vec![0; 15], 5), Err(Error::InvalidOption(_))));
+	assert!(RgbaFrame::new(u32::MAX, u32::MAX, Vec::new(), 0).is_err());
+
+	let frame = RgbaFrame::new(1, 1, vec![1, 2, 3, 4], 7).unwrap();
+	assert_eq!((frame.width(), frame.height(), frame.delay_ms()), (1, 1, 7));
+	assert_eq!(frame.pixels(), [1, 2, 3, 4]);
+	assert_eq!(frame.clone().with_delay_ms(9).delay_ms(), 9);
+	assert_eq!(frame.into_pixels(), [1, 2, 3, 4]);
+}
+
+#[test]
+fn an_undecodable_image_is_a_decode_error() {
+	let err = source::load_from_reader(std::io::Cursor::new(b"\x89PNG\r\n\x1a\nnot really a png".to_vec())).unwrap_err();
+	assert!(matches!(err, source::LoadError::Decode(_)), "{err:?}");
+	assert!(std::error::Error::source(&err).is_some());
 }
