@@ -1,4 +1,6 @@
 use crate::{Error, Result};
+use std::fmt;
+use std::str::FromStr;
 
 /// The zstd level used when none is given. Level 19 is the strongest that still encodes a
 /// long video in reasonable time; files are decoded once, so only the encoder pays for it.
@@ -23,6 +25,9 @@ pub enum Compression {
 }
 
 impl Compression {
+	/// Every method, in the order of the format's flags.
+	pub const ALL: [Compression; 3] = [Compression::None, Compression::Lz4, Compression::Zstd];
+
 	/// The name used on the command line and in the `include_video!` settings.
 	pub fn name(self) -> &'static str {
 		match self {
@@ -30,11 +35,6 @@ impl Compression {
 			Compression::Lz4 => "lz4",
 			Compression::Zstd => "zstd",
 		}
-	}
-
-	/// The method with this name, as returned by [`name`](Self::name).
-	pub fn from_name(name: &str) -> Option<Self> {
-		[Compression::None, Compression::Lz4, Compression::Zstd].into_iter().find(|c| c.name() == name)
 	}
 
 	/// Check that this build can write the method.
@@ -49,15 +49,33 @@ impl Compression {
 	}
 }
 
+impl fmt::Display for Compression {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.write_str(self.name())
+	}
+}
+
+impl FromStr for Compression {
+	type Err = String;
+
+	fn from_str(s: &str) -> std::result::Result<Self, String> {
+		Compression::ALL.into_iter().find(|c| c.name() == s).ok_or_else(|| {
+			let names: Vec<_> = Compression::ALL.iter().map(|c| c.name()).collect();
+			format!("unknown compression '{s}' (expected one of: {})", names.join(", "))
+		})
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 
 	#[test]
 	fn names_round_trip() {
-		for c in [Compression::None, Compression::Lz4, Compression::Zstd] {
-			assert_eq!(Compression::from_name(c.name()), Some(c));
+		for c in Compression::ALL {
+			assert_eq!(c.to_string().parse::<Compression>(), Ok(c));
 		}
-		assert_eq!(Compression::from_name("gzip"), None);
+		let err = "gzip".parse::<Compression>().unwrap_err();
+		assert!(err.contains("unknown compression 'gzip'") && err.contains("none, lz4, zstd"), "{err}");
 	}
 }

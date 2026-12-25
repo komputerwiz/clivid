@@ -43,7 +43,7 @@ fn a_video_longer_than_the_palette_sample_encodes_every_frame() {
 	// 30 s at 10 fps is 300 frames, more than the 256 kept for choosing the palette.
 	let Some(input) = make_video("stream-long.mp4", 30) else { return };
 	let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stream-long.cvid");
-	run_cli(&input, &output, &["--lz4"]);
+	run_cli(&input, &output, &["--compress", "lz4"]);
 
 	let bytes = std::fs::read(&output).unwrap();
 	let video = Video::parse(&bytes).unwrap();

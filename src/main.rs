@@ -128,9 +128,6 @@ struct EncodeArgs {
 	/// The zstd level, 1 to 22
 	#[arg(long, default_value_t = DEFAULT_ZSTD_LEVEL)]
 	zstd_level: i32,
-	/// Same as `--compress lz4`
-	#[arg(long, hide = true, conflicts_with = "compress")]
-	lz4: bool,
 	/// How to draw each cell
 	#[arg(long, value_enum, default_value = "half")]
 	mode: ModeArg,
@@ -238,12 +235,6 @@ struct EditArgs {
 	/// The zstd level, 1 to 22
 	#[arg(long, default_value_t = DEFAULT_ZSTD_LEVEL)]
 	zstd_level: i32,
-	/// Same as `--compress lz4`
-	#[arg(long, hide = true, conflicts_with_all = ["compress", "no_lz4"])]
-	lz4: bool,
-	/// Same as `--compress none`
-	#[arg(long, hide = true, conflicts_with = "compress")]
-	no_lz4: bool,
 	/// Frames between forced key frames
 	#[arg(long, default_value_t = 60)]
 	keyframe_interval: u32,
@@ -301,7 +292,6 @@ fn run_encode(args: EncodeArgs) -> Result<(), Box<dyn std::error::Error>> {
 		loops,
 		compress,
 		zstd_level,
-		lz4,
 		mode,
 		dither,
 		threshold,
@@ -317,7 +307,7 @@ fn run_encode(args: EncodeArgs) -> Result<(), Box<dyn std::error::Error>> {
 		.colors(colors)
 		.keyframe_interval(keyframe_interval)
 		.loops(loops)
-		.compression(if lz4 { Compression::Lz4 } else { compress.into() })
+		.compression(compress.into())
 		.zstd_level(zstd_level)
 		.dither(dither)
 		.threshold(threshold)
@@ -484,8 +474,6 @@ fn run_edit(args: EditArgs) -> Result<(), Box<dyn std::error::Error>> {
 		loops,
 		compress,
 		zstd_level,
-		lz4,
-		no_lz4,
 		keyframe_interval,
 	} = args;
 	let bytes = std::fs::read(&input)?;
@@ -522,12 +510,7 @@ fn run_edit(args: EditArgs) -> Result<(), Box<dyn std::error::Error>> {
 		clip.loop_count = loops;
 	}
 
-	let compression = match (compress, lz4, no_lz4) {
-		(Some(c), _, _) => c.into(),
-		(None, true, _) => Compression::Lz4,
-		(None, _, true) => Compression::None,
-		(None, false, false) => video.compression(),
-	};
+	let compression = compress.map_or_else(|| video.compression(), Compression::from);
 	let write_opts = WriteOptions::default().keyframe_interval(keyframe_interval).compression(compression).zstd_level(zstd_level);
 	let out = clip.to_bytes(&write_opts)?;
 	std::fs::write(&output, &out)?;

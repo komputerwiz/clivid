@@ -44,7 +44,6 @@ use std::time::Duration;
 /// | `colors` | palette size, 2 to 256 | `256` |
 /// | `compression` | `"none"`, `"lz4"` or `"zstd"`; needs clivid's `lz4` or `zstd` feature at runtime, and this crate's `zstd` feature to write zstd | `"none"` |
 /// | `zstd_level` | zstd level, 1 to 22 | `19` |
-/// | `lz4` | same as `compression = "lz4"` when `true` | `false` |
 /// | `loops` | times to play, 0 for forever | `0` |
 /// | `keyframe_interval` | frames between full key frames | `60` |
 /// | `fps`, `start`, `duration` | video only: sampling rate, and the seconds to skip and to keep | `10` |
@@ -118,7 +117,6 @@ const KEYS: &[&str] = &[
 	"colors",
 	"compression",
 	"zstd_level",
-	"lz4",
 	"loops",
 	"keyframe_interval",
 	"fps",
@@ -187,20 +185,12 @@ fn apply_settings(settings: &[(String, Value)]) -> Result<(EncodeOptions, VideoO
 			"threshold" => opts.threshold = integer(255)? as u8,
 			"invert" => opts.invert = boolean()?,
 			"compression" => {
-				let name = string()?;
-				opts.compression = Compression::from_name(name)
-					.ok_or_else(|| err(format!("unknown compression '{name}' (expected none, lz4 or zstd)")))?;
+				opts.compression = string()?.parse::<Compression>().map_err(err)?;
 				if opts.compression == Compression::Zstd && !cfg!(feature = "zstd") {
 					return Err(err("`compression = \"zstd\"` needs clivid-macros's `zstd` feature".to_string()));
 				}
 			}
 			"zstd_level" => opts.zstd_level = integer(22)?.max(1) as i32,
-			"lz4" => {
-				if settings.iter().any(|(k, _)| k == "compression") {
-					return Err(err("`lz4` and `compression` cannot both be set".to_string()));
-				}
-				opts.compression = if boolean()? { Compression::Lz4 } else { Compression::None };
-			}
 			"fps" => match number()? {
 				n if n > 0.0 && n.is_finite() => video.fps = n,
 				_ => return Err(expected("a positive number")),
@@ -402,7 +392,7 @@ mod tests {
 			(s("cols", Value::Num(1.5)), "`cols` expects a whole number"),
 			(s("cols", Value::Num(70000.0)), "from 0 to 65535"),
 			(s("colors", Value::Num(300.0)), "from 0 to 256"),
-			(s("lz4", text("yes")), "`lz4` expects true or false"),
+			(s("lz4", Value::Bool(true)), "unknown setting `lz4`"),
 			(s("compression", text("gzip")), "unknown compression 'gzip'"),
 			(s("compression", Value::Bool(true)), "`compression` expects a string"),
 			(s("zstd_level", Value::Num(23.0)), "from 0 to 22"),

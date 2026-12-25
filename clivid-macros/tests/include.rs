@@ -9,7 +9,7 @@ static PACKED: &[u8] = include_video!(
 	mode = "braille",
 	cols = 20,
 	rows = 5,
-	lz4 = true,
+	compression = "lz4",
 	loops = 2, // trailing comma is fine
 );
 

@@ -209,7 +209,7 @@ let video = clivid::Video::parse(EGG)?;
 - The first argument is the source path. Relative paths resolve from your crate's `Cargo.toml` directory. Editing the source file rebuilds the crate, and the source itself is not linked into your binary.
 - The settings are the same as the `encode` options: `mode`, `cols`, `rows`, `colors`, `compression`, `zstd_level`, `loops`, `keyframe_interval`, `fps`, `start`, `duration`, `dither`, `threshold`, `invert`.
 - Mistakes are compile errors that point at the path, setting name or value.
-- `compression` is `"none"`, `"lz4"` or `"zstd"` and defaults to `"none"`, so the output reads with clivid's default features. A compressed file needs clivid's `lz4` or `zstd` feature in your crate to read. `lz4 = true` still works as a shorter way to write `compression = "lz4"`.
+- `compression` is `"none"`, `"lz4"` or `"zstd"` and defaults to `"none"`, so the output reads with clivid's default features. A compressed file needs clivid's `lz4` or `zstd` feature in your crate to read.
 - `compression = "zstd"` also needs clivid-macros's own `zstd` feature, because the encoder runs inside the compiler and writes zstd with the C library (it builds with a C compiler). Reading zstd, in your crate, is pure Rust.
 - Video input needs `ffmpeg` on `PATH` at compile time. The encoder runs inside the compiler, so a debug build can be slow on video. Optimizing build scripts and proc-macros helps:
 
