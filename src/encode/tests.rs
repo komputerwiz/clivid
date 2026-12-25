@@ -225,7 +225,7 @@ fn rasterizing_and_fitting_again_reproduces_every_mode() {
 		let before = clip.frames[0].cells.clone();
 		let (cols, rows) = (clip.cols, clip.rows);
 		// Resizing to the size it already has must not change what is drawn.
-		resize(&mut clip, cols, rows, &EncodeOptions::default());
+		resize(&mut clip, cols, rows, &EncodeOptions::default()).unwrap();
 		assert_eq!((clip.cols, clip.rows), (cols, rows), "{mode:?}");
 		let palette = &clip.palette;
 		let shown = |cells: &[Cell]| rasterize(mode, cols, rows, palette, cells);
@@ -242,7 +242,7 @@ fn resize_keeps_the_aspect_ratio_and_the_budget() {
 		let ratio = |c: &Clip| c.cols as f64 / (c.rows as f64 * 2.0);
 		let before = ratio(&clip);
 
-		resize(&mut clip, 20, 20, &EncodeOptions::default());
+		resize(&mut clip, 20, 20, &EncodeOptions::default()).unwrap();
 		assert!(clip.cols <= 20 && clip.rows <= 20 && clip.cols > 0 && clip.rows > 0, "{mode:?}");
 		assert!((ratio(&clip) - before).abs() < 0.2, "{mode:?}: {} vs {before}", ratio(&clip));
 		assert_eq!(clip.frames.len(), 2);
@@ -264,7 +264,7 @@ fn resize_can_grow_with_only_one_bound() {
 	let bytes = encode(&[frame(img)], &opts(Mode::HalfBlock, 4, 2)).unwrap();
 	let mut clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
 	assert_eq!((clip.cols, clip.rows), (4, 2));
-	resize(&mut clip, 8, u16::MAX, &EncodeOptions::default());
+	resize(&mut clip, 8, u16::MAX, &EncodeOptions::default()).unwrap();
 	assert_eq!((clip.cols, clip.rows), (8, 4));
 	let left = clip.palette[clip.frames[0].cells[0].fg as usize];
 	let right = clip.palette[clip.frames[0].cells[7].fg as usize];
@@ -302,4 +302,19 @@ fn an_undecodable_image_is_a_decode_error() {
 	let err = source::load_from_reader(std::io::Cursor::new(b"\x89PNG\r\n\x1a\nnot really a png".to_vec())).unwrap_err();
 	assert!(matches!(err, source::LoadError::Decode(_)), "{err:?}");
 	assert!(std::error::Error::source(&err).is_some());
+}
+
+#[test]
+fn resize_refuses_a_zero_limit_or_an_empty_clip_and_leaves_the_clip_alone() {
+	let img = RgbaImage::from_fn(8, 8, |x, _| if x < 4 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) });
+	let bytes = encode(&[frame(img)], &opts(Mode::HalfBlock, 4, 2)).unwrap();
+	let mut clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
+	let before = clip.clone();
+	for (cols, rows) in [(0, 5), (5, 0), (0, 0)] {
+		assert!(matches!(resize(&mut clip, cols, rows, &EncodeOptions::default()), Err(Error::InvalidOption(_))));
+		assert_eq!(clip, before);
+	}
+
+	let mut empty = Clip::new(Mode::HalfBlock, 0, 0, Vec::new());
+	assert!(matches!(resize(&mut empty, 4, 4, &EncodeOptions::default()), Err(Error::InvalidOption(_))));
 }

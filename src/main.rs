@@ -516,7 +516,7 @@ fn run_edit(args: EditArgs) -> Result<(), Box<dyn std::error::Error>> {
 	}
 	if cols.is_some() || rows.is_some() {
 		let opts = EncodeOptions::default().dither(dither).threshold(threshold).invert(invert);
-		clivid::encode::resize(&mut clip, cols.unwrap_or(u16::MAX), rows.unwrap_or(u16::MAX), &opts);
+		clivid::encode::resize(&mut clip, cols.unwrap_or(u16::MAX), rows.unwrap_or(u16::MAX), &opts)?;
 	}
 	if let Some(loops) = loops {
 		clip.loop_count = loops;

@@ -61,7 +61,7 @@ fn every_edit_yields_a_valid_file_in_every_mode() {
 			clip.limit_fps(10.0).unwrap();
 			assert_eq!(clip.duration(), Duration::from_millis(200));
 			clip.crop(2, 1, 10, 5).unwrap();
-			encode::resize(&mut clip, 6, 6, &EncodeOptions::default());
+			encode::resize(&mut clip, 6, 6, &EncodeOptions::default()).unwrap();
 			clip.loop_count = 2;
 
 			let out = clip.to_bytes(&WriteOptions::default().keyframe_interval(2).compression(compression)).unwrap();

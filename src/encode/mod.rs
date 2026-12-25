@@ -242,7 +242,16 @@ fn rasterize(mode: Mode, cols: u16, rows: u16, palette: &[Rgb], cells: &[Cell]) 
 /// the aspect ratio (it may be larger than the old one). Only the dither, threshold and invert
 /// options are read from `opts`; they matter for braille and ascii and should match the settings
 /// the file was encoded with, since the file does not record them.
-pub fn resize(clip: &mut Clip, max_cols: u16, max_rows: u16, opts: &EncodeOptions) {
+///
+/// Fails with [`Error::InvalidOption`], leaving the clip as it was, when `max_cols` or
+/// `max_rows` is 0 or the clip has no cells.
+pub fn resize(clip: &mut Clip, max_cols: u16, max_rows: u16, opts: &EncodeOptions) -> crate::Result<()> {
+	if max_cols == 0 || max_rows == 0 {
+		return Err(Error::InvalidOption("the size limits must be at least 1 cell"));
+	}
+	if clip.cols == 0 || clip.rows == 0 {
+		return Err(Error::InvalidOption("the clip has no cells to resize"));
+	}
 	let mode = clip.mode;
 	let (ppx, ppy) = mode.pixels_per_cell();
 	let size_opts = EncodeOptions { max_cols, max_rows, ..opts.clone() };
@@ -264,6 +273,7 @@ pub fn resize(clip: &mut Clip, max_cols: u16, max_rows: u16, opts: &EncodeOption
 	}
 	clip.cols = cols as u16;
 	clip.rows = rows as u16;
+	Ok(())
 }
 
 /// Largest size in cells that fits the budget while keeping the aspect ratio.
