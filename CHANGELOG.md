@@ -9,15 +9,22 @@ All notable changes are listed here, breaking changes first. Before 1.0 a breaki
 - Compression is chosen with the new `Compression` enum (`None`, `Lz4`, `Zstd`) instead of a flag. `Writer::lz4(bool)` is replaced by `Writer::compression(Compression) -> Result<Self>`, which fails with `Error::FeatureDisabled` when the build cannot write the method. The `lz4: bool` field and setter of `EncodeOptions` and `WriteOptions` are replaced by `compression` and `zstd_level`. Migrate `.lz4(true)` to `.compression(Compression::Lz4)`.
 - `Video::is_compressed` is true for any compression method. Use the new `Video::compression` to tell which.
 - The `cli` feature now implies `zstd-write`, so building the `clivid` executable needs a C compiler.
-- The CLI's `--lz4` and `--no-lz4` are replaced by `--compress none|lz4|zstd`. The old flags still work but are hidden. `clivid info` names the method (`zstd:` instead of `lz4:`).
+- The CLI's `--lz4` and `--no-lz4` are replaced by `--compress none|lz4|zstd`, and the `include_video!` setting `lz4 = true` by `compression = "lz4"`. The old spellings are removed. `clivid info` names the method (`zstd:` instead of `lz4:`).
+- The `image` crate is no longer part of the public API, so it can be upgraded without a breaking release. `encode::RgbaFrame` (RGBA bytes, a size and a delay) replaces `(RgbaImage, u16)` and `source::TimedFrame`: `encode(&[RgbaFrame], ..)`, `Encoder::new(.., samples of RgbaFrame, ..)` and `Encoder::push(&RgbaFrame)` (the delay is the frame's own). `source::load` and `load_from_reader` return `Result<_, LoadError>` instead of `image::ImageResult`, and `LoadError::Image(image::ImageError)` is now `LoadError::Decode(Box<dyn Error + Send + Sync>)`. `LoadError` also reports its cause through `Error::source`. Migrate with `RgbaFrame::new(img.width(), img.height(), img.into_raw(), delay_ms)?`, which does not copy the pixels.
+- Spans of time are `Duration`: `Clip::trim_time(start, end)`, `Clip::duration()` (replacing `duration_ms()`), and `source::VideoOptions::start` and `duration` (they were `f64` seconds). Per-frame delays are still whole milliseconds, as in the file.
+- `encode::resize` returns a `Result`. A zero `max_cols` or `max_rows` (which used to count as 1) and a clip with no cells are `Error::InvalidOption`, and the clip is left as it was.
+- `Paint`, `ColorDepth`, `Dither`, `LoadError`, `FrameKind` and `Styled` are `#[non_exhaustive]`, so later versions can add to them. A `match` on one of the enums needs a wildcard arm.
+- `Header::flags` is no longer public. Use `Video::compression` instead of reading the raw flag bits.
 
 ### Added
 
 - zstd compression, which makes files 20 to 50 percentage points smaller than LZ4 on the clips measured (see the README). A header flag (bit 2) marks it; the format version stays 1, and older readers reject such a file as having unknown flags. Files that do not use it are unchanged byte for byte.
 - Feature `zstd` reads zstd files with the pure Rust `ruzstd`. Feature `zstd-write` writes them with the C `zstd` crate. `encode` does not imply either, so it needs no C compiler.
 - `clivid encode --compress zstd --zstd-level N` and `clivid edit --compress ...`; `edit` keeps the input's method by default.
-- `include_video!` takes `compression = "none" | "lz4" | "zstd"` and `zstd_level`. `lz4 = true` still works. `compression = "zstd"` needs clivid-macros's `zstd` feature.
-- `format::DEFAULT_ZSTD_LEVEL` (19), `Writer::zstd_level`, and golden files for zstd.
+- `include_video!` takes `compression = "none" | "lz4" | "zstd"` and `zstd_level`. `compression = "zstd"` needs clivid-macros's `zstd` feature.
+- `format::DEFAULT_ZSTD_LEVEL` (19), `Writer::zstd_level`, and golden files for zstd. `Compression` implements `Display` and `FromStr` and has `ALL`, like `Mode`.
+- `encode::RgbaFrame` (see Breaking).
+- A zstd file can no longer make the reader reserve more memory than its data can plausibly fill.
 
 ## 0.1.1 - 2026-12-05
 

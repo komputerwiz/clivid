@@ -306,7 +306,8 @@ A new release reads every file an earlier release wrote; the files in `tests/gol
 clivid follows semantic versioning. Before 1.0, a breaking change raises the minor number (0.1 to 0.2). The public API is everything `pub` in the library, the CLI's options and exit codes, the cargo feature names and the file format; the format has its own rules (see [Compatibility](#compatibility)).
 
 - **Minimum Rust version.** 1.89, set by what the newest dependencies need and checked in CI. The library features come first: the `cli` feature is an application, so it may require a newer toolchain than the library does. Raising it is a breaking change before 1.0 and a minor release after.
-- **`ratatui-core`.** `VideoWidget` has `ratatui-core` types in its signature, so clivid's `ratatui` feature follows one `ratatui-core` major version at a time (0.1 today, shared with `ratatui` 0.30). Moving to a new `ratatui-core` major version is a breaking change for clivid: a minor release before 1.0 and a major one after. A project on another ratatui version can build its own adapter from `Playback` and `Painter`.
+- **`ratatui-core`.** `VideoWidget` implements the `StatefulWidget` trait of `ratatui-core` 0.1 (shared with `ratatui` 0.30), and the `ratatui` feature stays on that version. Support for a newer `ratatui-core` is added next to it as a new feature that implements the new trait for the same widget, so using a newer ratatui is never a breaking change. Dropping an old `ratatui-core` version would be one (a minor release before 1.0, a major one after). A project on any other ratatui version can build its own adapter from `Playback` and `Painter`.
+- **The `image` crate** is used inside the encoder but is not in the public API (`encode::RgbaFrame` is the picture type), so upgrading it is not a breaking change.
 - **Both crates move together.** `clivid-macros` is released with the same version number as `clivid`.
 
 ## Limitations
