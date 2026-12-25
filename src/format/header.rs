@@ -33,8 +33,9 @@ pub struct Header {
 	pub default_delay_ms: u16,
 	/// Number of times to play; 0 means forever.
 	pub loop_count: u16,
-	/// Format flags; see the module docs of [`format`](crate::format).
-	pub flags: u8,
+	/// Format flags; see the module docs of [`format`](crate::format). Use
+	/// [`Video::compression`](super::Video::compression) rather than reading them.
+	pub(crate) flags: u8,
 }
 
 impl Header {
