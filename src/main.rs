@@ -560,6 +560,7 @@ fn run_info(input: &Path) -> Result<(), Box<dyn std::error::Error>> {
 		match frame.kind {
 			FrameKind::Key => keys += 1,
 			FrameKind::Delta => deltas += 1,
+			_ => {}
 		}
 		duration_ms += frame.delay_ms as u64;
 	}

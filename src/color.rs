@@ -5,6 +5,7 @@ use std::str::FromStr;
 
 /// How many colors a terminal can show. Ordered from the fewest to the most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
 pub enum ColorDepth {
 	/// No color: default foreground and background only.
 	Mono,
@@ -71,6 +72,7 @@ impl FromStr for ColorDepth {
 
 /// A color as a terminal will be asked to show it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Paint {
 	/// The terminal's own default foreground or background.
 	Default,
@@ -143,6 +145,7 @@ pub(crate) fn nearest_ansi256(color: Rgb) -> u8 {
 
 /// A cell ready to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Styled {
 	/// The character to print.
 	pub ch: char,

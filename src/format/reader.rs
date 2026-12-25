@@ -17,6 +17,7 @@ pub struct Video<'a> {
 
 /// Whether a frame stands alone or changes the one before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FrameKind {
 	/// Holds every cell.
 	Key,

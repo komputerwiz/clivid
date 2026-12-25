@@ -18,6 +18,7 @@ const GIF_FALLBACK_DELAY_MS: u16 = 100;
 
 /// Why an input could not be loaded.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum LoadError {
 	/// The image or GIF could not be decoded.
 	Image(image::ImageError),

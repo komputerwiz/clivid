@@ -8,6 +8,7 @@ use std::str::FromStr;
 
 /// The error-diffusion kernel used to choose braille dots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Dither {
 	/// Plain threshold, no error diffusion.
 	None,
