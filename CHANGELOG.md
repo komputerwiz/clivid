@@ -2,7 +2,7 @@
 
 All notable changes are listed here, breaking changes first. Before 1.0 a breaking change raises the minor number. The `.cvid` format has its own rules, described in the README.
 
-## Unreleased
+## 0.2.0 - 2026-12-24
 
 ### Breaking
 

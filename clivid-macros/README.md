@@ -4,8 +4,8 @@ Compile-time video embedding for [clivid](https://crates.io/crates/clivid). `inc
 
 ```toml
 [dependencies]
-clivid = "0.1"
-clivid-macros = "0.1"
+clivid = "0.2"
+clivid-macros = "0.2"
 ```
 
 ```rust,ignore
