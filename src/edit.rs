@@ -9,6 +9,7 @@
 
 use crate::format::DEFAULT_ZSTD_LEVEL;
 use crate::{Cell, Compression, Error, Mode, Result, Rgb, Video, Writer};
+use std::time::Duration;
 
 /// One frame of a [`Clip`]: a full grid of cells and how long to show it.
 ///
@@ -109,16 +110,23 @@ impl Clip {
 		})
 	}
 
-	/// Total playing time of one pass, in milliseconds.
-	pub fn duration_ms(&self) -> u64 {
+	/// Total playing time of one pass.
+	pub fn duration(&self) -> Duration {
+		Duration::from_millis(self.total_ms())
+	}
+
+	fn total_ms(&self) -> u64 {
 		self.frames.iter().map(|f| u64::from(f.delay_ms)).sum()
 	}
 
-	/// Keep the part of the timeline from `start_ms` up to `end_ms` (to the end if `None`).
+	/// Keep the part of the timeline from `start` up to `end` (to the end if `None`).
 	///
 	/// A frame that straddles a boundary is kept with its delay shortened to the part inside.
-	pub fn trim_time(&mut self, start_ms: u64, end_ms: Option<u64>) -> Result<()> {
-		let end = end_ms.unwrap_or(u64::MAX);
+	/// Delays are whole milliseconds, so the boundaries are truncated to them.
+	pub fn trim_time(&mut self, start: Duration, end: Option<Duration>) -> Result<()> {
+		let millis = |d: Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
+		let start_ms = millis(start);
+		let end = end.map_or(u64::MAX, millis);
 		let mut t = 0u64;
 		let mut kept = Vec::new();
 		for mut frame in std::mem::take(&mut self.frames) {
@@ -172,7 +180,7 @@ impl Clip {
 		}
 		const EPS: f64 = 1e-9;
 		let interval = 1000.0 / fps;
-		let total = self.duration_ms();
+		let total = self.total_ms();
 
 		// Start time of each kept frame.
 		let mut starts = Vec::new();
@@ -301,6 +309,10 @@ mod tests {
 		}
 	}
 
+	fn ms(n: u64) -> Duration {
+		Duration::from_millis(n)
+	}
+
 	fn delays(c: &Clip) -> Vec<u32> {
 		c.frames.iter().map(|f| f.delay_ms).collect()
 	}
@@ -316,17 +328,17 @@ mod tests {
 	#[test]
 	fn trim_time_cuts_frames_that_straddle_the_range() {
 		let mut c = clip(&[100, 100, 100, 100]);
-		c.trim_time(150, Some(320)).unwrap();
+		c.trim_time(ms(150), Some(ms(320))).unwrap();
 		assert_eq!(delays(&c), [50, 100, 20]);
 		assert_eq!(c.frames[0].cells, clip(&[1, 1]).frames[1].cells);
 
 		let mut c = clip(&[100, 100]);
-		c.trim_time(100, None).unwrap();
+		c.trim_time(ms(100), None).unwrap();
 		assert_eq!(delays(&c), [100]);
 
 		let mut c = clip(&[100, 100]);
-		assert!(c.trim_time(500, None).is_err());
-		assert!(c.trim_time(50, Some(50)).is_err());
+		assert!(c.trim_time(ms(500), None).is_err());
+		assert!(c.trim_time(ms(50), Some(ms(50))).is_err());
 	}
 
 	#[test]
@@ -364,7 +376,7 @@ mod tests {
 		// takes over the time of the short frames 2 and 3 after it.
 		let mut c = clip(&[100, 10, 10, 80, 100]);
 		c.limit_fps(10.0).unwrap();
-		assert_eq!(c.duration_ms(), 300);
+		assert_eq!(c.duration(), ms(300));
 		assert_eq!(delays(&c), [100, 100, 100]);
 		let source = clip(&[100, 10, 10, 80, 100]);
 		assert_eq!(c.frames[1].cells, source.frames[1].cells);
@@ -433,7 +445,7 @@ mod tests {
 		assert_eq!(frames[1].kind, FrameKind::Delta);
 
 		let back = Clip::from_video(&video).unwrap();
-		assert_eq!(back.duration_ms(), 150_020);
+		assert_eq!(back.duration(), ms(150_020));
 	}
 
 	#[test]

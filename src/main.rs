@@ -93,12 +93,12 @@ impl FromStr for CropArg {
 	}
 }
 
-/// Seconds to whole milliseconds, rejecting values that make no sense.
-fn seconds_to_ms(name: &str, seconds: f64) -> Result<u64, String> {
+/// Seconds to a whole number of milliseconds, rejecting values that make no sense.
+fn seconds_to_duration(name: &str, seconds: f64) -> Result<Duration, String> {
 	if !seconds.is_finite() || seconds < 0.0 {
 		return Err(format!("--{name} must be zero or more seconds"));
 	}
-	Ok((seconds * 1000.0).round() as u64)
+	Ok(Duration::from_millis((seconds * 1000.0).round() as u64))
 }
 
 // The arguments of `clivid encode`.
@@ -324,8 +324,8 @@ fn run_encode(args: EncodeArgs) -> Result<(), Box<dyn std::error::Error>> {
 		.invert(invert);
 	// The CLI already holds optional values, so it sets these fields directly.
 	let mut video_opts = VideoOptions::default().fps(fps);
-	video_opts.start = start;
-	video_opts.duration = duration;
+	video_opts.start = start.map(|s| seconds_to_duration("start", s)).transpose()?;
+	video_opts.duration = duration.map(|d| seconds_to_duration("duration", d)).transpose()?;
 	let (bytes, frames) = if source::is_image(&input)? {
 		let spin = spinner("{spinner} decoding [{elapsed}]");
 		let frames = source::load_auto(&input, &opts, &video_opts)?;
@@ -386,7 +386,7 @@ fn encode_video(
 	video_opts: &VideoOptions,
 ) -> Result<(Vec<u8>, usize), Box<dyn std::error::Error>> {
 	// The first pass only counts frames, unless --duration says roughly how many to expect.
-	let expected = video_opts.duration.map(|d| (d * video_opts.fps).ceil() as u64);
+	let expected = video_opts.duration.map(|d| (d.as_secs_f64() * video_opts.fps).ceil() as u64);
 	let reading = match expected {
 		Some(total) => ProgressBar::with_draw_target(Some(total), ProgressDrawTarget::stderr())
 			.with_style(style("reading [{bar:30}] {pos}/{len} frames ({msg} of video) [{elapsed}]")),
@@ -445,18 +445,18 @@ fn run_play(args: PlayArgs) -> Result<(), Box<dyn std::error::Error>> {
 	let PlayArgs { input, loops, colors, start, duration, end, speed, max_fps, inline } = args;
 	let bytes = std::fs::read(&input)?;
 	let video = Video::parse(&bytes)?;
-	let from = seconds_to_ms("start", start.unwrap_or(0.0))?;
+	let from = seconds_to_duration("start", start.unwrap_or(0.0))?;
 	let length = match (end, duration) {
 		(Some(end), _) => {
-			let end = seconds_to_ms("end", end)?;
-			Some(end.checked_sub(from).filter(|&n| n > 0).ok_or("--end must be after --start")?)
+			let end = seconds_to_duration("end", end)?;
+			Some(end.checked_sub(from).filter(|n| !n.is_zero()).ok_or("--end must be after --start")?)
 		}
-		(None, Some(duration)) => Some(seconds_to_ms("duration", duration)?),
+		(None, Some(duration)) => Some(seconds_to_duration("duration", duration)?),
 		(None, None) => None,
 	};
-	let mut playback = PlaybackOptions::default().start(Duration::from_millis(from)).speed(speed);
+	let mut playback = PlaybackOptions::default().start(from).speed(speed);
 	playback.loops = loops;
-	playback.duration = length.map(Duration::from_millis);
+	playback.duration = length;
 	playback.max_fps = max_fps;
 	let mut play_opts = PlayOptions::default().playback(playback).inline(inline);
 	play_opts.depth = colors;
@@ -491,18 +491,13 @@ fn run_edit(args: EditArgs) -> Result<(), Box<dyn std::error::Error>> {
 	let bytes = std::fs::read(&input)?;
 	let video = Video::parse(&bytes)?;
 	let mut clip = Clip::from_video(&video)?;
-	eprintln!(
-		"read {} frame{}, {:.2}s",
-		clip.frames.len(),
-		if clip.frames.len() == 1 { "" } else { "s" },
-		clip.duration_ms() as f64 / 1000.0
-	);
+	eprintln!("read {} frame{}, {:.2}s", clip.frames.len(), if clip.frames.len() == 1 { "" } else { "s" }, clip.duration().as_secs_f64());
 
 	if start.is_some() || end.is_some() || duration.is_some() {
-		let from = seconds_to_ms("start", start.unwrap_or(0.0))?;
+		let from = seconds_to_duration("start", start.unwrap_or(0.0))?;
 		let to = match (end, duration) {
-			(Some(end), _) => Some(seconds_to_ms("end", end)?),
-			(None, Some(duration)) => Some(from + seconds_to_ms("duration", duration)?),
+			(Some(end), _) => Some(seconds_to_duration("end", end)?),
+			(None, Some(duration)) => Some(from + seconds_to_duration("duration", duration)?),
 			(None, None) => None,
 		};
 		clip.trim_time(from, to)?;
@@ -542,7 +537,7 @@ fn run_edit(args: EditArgs) -> Result<(), Box<dyn std::error::Error>> {
 		out.len(),
 		clip.frames.len(),
 		if clip.frames.len() == 1 { "" } else { "s" },
-		clip.duration_ms() as f64 / 1000.0,
+		clip.duration().as_secs_f64(),
 		clip.cols,
 		clip.rows
 	);

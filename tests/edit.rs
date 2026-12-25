@@ -4,6 +4,7 @@ use clivid::edit::WriteOptions;
 use clivid::encode::{self, EncodeOptions, RgbaFrame};
 use clivid::{Clip, Compression, Mode, Video};
 use image::{Rgba, RgbaImage};
+use std::time::Duration;
 
 /// Six 48x48 frames with a bar moving across a gradient, 100 ms each.
 fn source() -> Vec<RgbaFrame> {
@@ -51,14 +52,14 @@ fn every_edit_yields_a_valid_file_in_every_mode() {
 		for compression in methods() {
 			let bytes = encoded(mode, compression);
 			let mut clip = Clip::from_video(&Video::parse(&bytes).unwrap()).unwrap();
-			assert_eq!(clip.duration_ms(), 600);
+			assert_eq!(clip.duration(), Duration::from_millis(600));
 
-			clip.trim_time(100, Some(500)).unwrap();
+			clip.trim_time(Duration::from_millis(100), Some(Duration::from_millis(500))).unwrap();
 			assert_eq!(clip.frames.len(), 4);
 			clip.speed(2.0).unwrap();
-			assert_eq!(clip.duration_ms(), 200);
+			assert_eq!(clip.duration(), Duration::from_millis(200));
 			clip.limit_fps(10.0).unwrap();
-			assert_eq!(clip.duration_ms(), 200);
+			assert_eq!(clip.duration(), Duration::from_millis(200));
 			clip.crop(2, 1, 10, 5).unwrap();
 			encode::resize(&mut clip, 6, 6, &EncodeOptions::default());
 			clip.loop_count = 2;

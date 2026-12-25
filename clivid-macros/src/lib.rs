@@ -11,6 +11,7 @@ use clivid::encode::{
 use clivid::{Compression, Mode};
 use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenStream, TokenTree};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Encode an image, animated GIF or video into `.cvid` data at compile time.
 ///
@@ -171,7 +172,7 @@ fn apply_settings(settings: &[(String, Value)]) -> Result<(EncodeOptions, VideoO
 			_ => Err(expected(&format!("a whole number from 0 to {max}"))),
 		};
 		let seconds = || match number()? {
-			n if n >= 0.0 && n.is_finite() => Ok(n),
+			n if n >= 0.0 => Duration::try_from_secs_f64(n).map_err(|_| expected("a non-negative number of seconds")),
 			_ => Err(expected("a non-negative number of seconds")),
 		};
 
@@ -388,7 +389,7 @@ mod tests {
 		assert_eq!((opts.compression, opts.zstd_level), (Compression::Lz4, 9));
 		assert!(opts.invert);
 		assert_eq!((opts.dither, opts.threshold), (Dither::Atkinson, 100));
-		assert_eq!((video.fps, video.start, video.duration), (12.5, Some(1.0), Some(3.0)));
+		assert_eq!((video.fps, video.start, video.duration), (12.5, Some(Duration::from_secs(1)), Some(Duration::from_secs(3))));
 	}
 
 	#[test]
@@ -407,6 +408,7 @@ mod tests {
 			(s("zstd_level", Value::Num(23.0)), "from 0 to 22"),
 			(s("fps", Value::Num(0.0)), "`fps` expects a positive number"),
 			(s("start", Value::Num(-1.0)), "non-negative"),
+			(s("start", Value::Num(1e30)), "non-negative"),
 			(s("dither", text("blurry")), "unknown dither"),
 		];
 		for (setting, expected) in cases {

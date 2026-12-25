@@ -9,6 +9,7 @@ use std::io::{self, BufRead, BufReader, Read, Seek};
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 /// Delay used when a GIF frame specifies none; matches what browsers do.
 const GIF_FALLBACK_DELAY_MS: u16 = 100;
@@ -62,17 +63,17 @@ impl From<io::Error> for LoadError {
 pub struct VideoOptions {
 	/// Frames per second to sample the video at.
 	pub fps: f64,
-	/// Seconds to skip at the start.
-	pub start: Option<f64>,
-	/// Seconds to read after `start`.
-	pub duration: Option<f64>,
+	/// Time to skip at the start.
+	pub start: Option<Duration>,
+	/// Time to read after `start`.
+	pub duration: Option<Duration>,
 }
 
 impl VideoOptions {
 	setters! {
 		set fps: f64,
-		some start: f64,
-		some duration: f64,
+		some start: Duration,
+		some duration: Duration,
 	}
 }
 
@@ -151,10 +152,10 @@ fn load_gif(reader: impl BufRead + Seek) -> Result<Vec<RgbaFrame>, LoadError> {
 }
 
 /// Size in pixels of a video's first frame, after rotation metadata is applied.
-pub(crate) fn probe_size(path: &Path, start: Option<f64>) -> Result<(u32, u32), LoadError> {
+pub(crate) fn probe_size(path: &Path, start: Option<Duration>) -> Result<(u32, u32), LoadError> {
 	let mut cmd = ffmpeg();
 	if let Some(start) = start {
-		cmd.arg("-ss").arg(start.to_string());
+		cmd.arg("-ss").arg(start.as_secs_f64().to_string());
 	}
 	cmd.arg("-i").arg(path).args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"]);
 
@@ -195,11 +196,11 @@ fn video_frames(path: &Path, opts: &VideoOptions, size: Option<(u32, u32)>) -> R
 
 	let mut cmd = ffmpeg();
 	if let Some(start) = opts.start {
-		cmd.arg("-ss").arg(start.to_string());
+		cmd.arg("-ss").arg(start.as_secs_f64().to_string());
 	}
 	cmd.arg("-i").arg(path);
 	if let Some(duration) = opts.duration {
-		cmd.arg("-t").arg(duration.to_string());
+		cmd.arg("-t").arg(duration.as_secs_f64().to_string());
 	}
 	cmd.arg("-vf")
 		.arg(format!("fps={},scale={width}:{height}:flags=lanczos", opts.fps))

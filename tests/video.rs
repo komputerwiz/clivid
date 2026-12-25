@@ -6,6 +6,7 @@ mod common;
 use clivid::encode::{EncodeOptions, Encoder, encode, source};
 use clivid::{Mode, Video};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// A 1-second video.
 fn make_video(name: &str) -> Option<PathBuf> {
@@ -41,11 +42,11 @@ fn encodes_mp4_at_requested_fps() {
 #[test]
 fn start_and_duration_trim_the_video() {
 	let Some(path) = make_video("clivid-trim.mp4") else { return };
-	let video_opts = source::VideoOptions::default().fps(10.0).start(0.5).duration(0.3);
+	let video_opts = source::VideoOptions::default().fps(10.0).start(Duration::from_millis(500)).duration(Duration::from_millis(300));
 	let frames = source::load_auto(&path, &opts(Mode::Braille), &video_opts).unwrap();
 	assert_eq!(frames.len(), 3);
 
-	let past_end = source::VideoOptions::default().start(30.0);
+	let past_end = source::VideoOptions::default().start(Duration::from_secs(30));
 	assert!(source::load_auto(&path, &opts(Mode::Braille), &past_end).is_err());
 }
 
@@ -112,7 +113,7 @@ fn dropping_a_stream_early_stops_ffmpeg() {
 #[test]
 fn a_stream_reports_a_failure_as_its_last_item() {
 	let Some(path) = make_video("clivid-stream-err.mp4") else { return };
-	let past_end = source::VideoOptions::default().start(30.0);
+	let past_end = source::VideoOptions::default().start(Duration::from_secs(30));
 	let mut frames = source::stream_video(&path, &opts(Mode::HalfBlock), &past_end).map(|f| f.collect::<Vec<_>>()).unwrap_or_default();
 	// Either probing the first frame failed (no stream) or the stream's only item is the error.
 	assert!(frames.len() <= 1);
