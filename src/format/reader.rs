@@ -186,7 +186,9 @@ fn decompress_zstd(data: &[u8], header: &Header) -> Result<Vec<u8>> {
 
 	let (len, frame) = uncompressed_len(data, header)?;
 	let mut decoder = ruzstd::decoding::StreamingDecoder::new(frame).map_err(|_| Error::Corrupt("invalid zstd data"))?;
-	let mut out = Vec::with_capacity(len);
+	// The claimed length is only checked against what the header allows, which can be large for
+	// a tiny file, so cap what is reserved up front and let the buffer grow with real data.
+	let mut out = Vec::with_capacity(len.min(frame.len().saturating_mul(16)));
 	// Read one byte more than claimed, so data that is longer than it says is caught as well.
 	decoder.by_ref().take(len as u64 + 1).read_to_end(&mut out).map_err(|_| Error::Corrupt("invalid zstd data"))?;
 	if out.len() != len {

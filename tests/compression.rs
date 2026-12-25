@@ -106,6 +106,14 @@ fn corrupt_compressed_data_is_rejected() {
 		huge.extend_from_slice(&[0x00]);
 		assert_eq!(Video::parse(&huge).unwrap_err(), Error::Corrupt("implausible uncompressed size"), "{method:?}");
 
+		// A large frame count makes a big length plausible, but a tiny file still has to fail
+		// without the reader reserving what it claims.
+		let mut many = good[..header_and_palette].to_vec();
+		many[10..14].copy_from_slice(&1_000_000u32.to_le_bytes());
+		many.extend_from_slice(&100_000_000u32.to_le_bytes());
+		many.extend_from_slice(&good[header_and_palette + 4..]);
+		assert!(Video::parse(&many).is_err(), "{method:?}");
+
 		// Garbage that does not decode, and no room for the length field at all.
 		let mut garbage = good[..header_and_palette].to_vec();
 		garbage.extend_from_slice(&40u32.to_le_bytes());
